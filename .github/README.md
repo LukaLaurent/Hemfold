@@ -1,6 +1,6 @@
 # MouseFence
 
-Created by **Luka LAURENT**.
+Made by **NovaFox**.
 
 Keeps your mouse on one screen. Press a shortcut and the mouse stays on the screen it is on; press it again to free it.
 Made for Windows 11 PCs with two or more screens. Lives in the system tray.

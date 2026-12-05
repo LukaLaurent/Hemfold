@@ -32,7 +32,7 @@ namespace MouseFence
             Label l = Text(text, font, fore, back);
             l.AutoSize = false;
             l.TextAlign = ContentAlignment.TopCenter;
-            Size s = TextRenderer.MeasureText(text, font, new Size(width, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+            Size s = TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width - 12), 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
             l.Bounds = new Rectangle(0, y, width, s.Height + 2);
             return l;
         }
@@ -1113,7 +1113,7 @@ namespace MouseFence
             { "logs", new[] { "Open logs folder", "Ouvrir le dossier des logs" } },
             { "version", new[] { "Version {0}", "Version {0}" } },
             { "about", new[] { "Keeps your mouse on one screen until you free it.", "Garde la souris sur un seul écran jusqu'à ce que vous la libériez." } },
-            { "createdBy", new[] { "Created by Luka LAURENT", "Créé par Luka LAURENT" } },
+            { "createdBy", new[] { "Created by NovaFox", "Créé par NovaFox" } },
             { "osdLocked", new[] { "Locked to screen {0}", "Verrouillée sur l'écran {0}" } },
             { "osdFree", new[] { "Mouse free", "Souris libre" } },
             { "menuLock", new[] { "Lock to this screen", "Verrouiller sur cet écran" } },

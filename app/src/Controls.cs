@@ -27,7 +27,7 @@ namespace MouseFence
             Label l = Text(text, font, fore, back);
             l.AutoSize = false;
             l.TextAlign = ContentAlignment.TopCenter;
-            Size s = TextRenderer.MeasureText(text, font, new Size(width, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+            Size s = TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width - 12), 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
             l.Bounds = new Rectangle(0, y, width, s.Height + 2);
             return l;
         }
