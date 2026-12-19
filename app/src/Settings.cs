@@ -12,6 +12,8 @@ namespace Hemfold
         public bool Enabled = true;
         public bool StartWithWindows;
         public bool ShowMessage = true;
+        public bool WindowMode;
+        public bool NoTop = true;
         public string Language = "en";
         public string Theme = "system";
 
@@ -37,6 +39,8 @@ namespace Hemfold
                             case "enabled": s.Enabled = Bool(v, s.Enabled); break;
                             case "startup": s.StartWithWindows = Bool(v, s.StartWithWindows); break;
                             case "message": s.ShowMessage = Bool(v, s.ShowMessage); break;
+                            case "lock": s.WindowMode = v == "window"; break;
+                            case "notop": s.NoTop = Bool(v, s.NoTop); break;
                             case "language": s.Language = v == "fr" ? "fr" : "en"; break;
                             case "theme": s.Theme = v == "light" || v == "dark" ? v : "system"; break;
                         }
@@ -57,6 +61,8 @@ namespace Hemfold
                 lines.Add("enabled=" + (Enabled ? "true" : "false"));
                 lines.Add("startup=" + (StartWithWindows ? "true" : "false"));
                 lines.Add("message=" + (ShowMessage ? "true" : "false"));
+                lines.Add("lock=" + (WindowMode ? "window" : "screen"));
+                lines.Add("notop=" + (NoTop ? "true" : "false"));
                 lines.Add("language=" + Language);
                 lines.Add("theme=" + Theme);
                 File.WriteAllLines(FilePath, lines.ToArray(), new UTF8Encoding(false));

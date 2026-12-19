@@ -85,9 +85,14 @@ namespace Hemfold
         private readonly Timer guard = new Timer();
         private RECT area;
 
+        private Target target;
+
         public bool Locked { get; private set; }
         public string Device { get; private set; }
         public int ScreenNumber { get; private set; }
+        public string WindowName { get { return target == null ? null : target.Name; } }
+        public bool OnWindow { get { return target != null; } }
+        public string Failure { get; private set; }
         public event EventHandler Changed;
 
         public Fence()
@@ -97,13 +102,38 @@ namespace Hemfold
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         }
 
-        public void Toggle()
+        public void Toggle(bool window, bool noTop)
         {
-            if (Locked) Release(); else LockHere();
+            if (Locked) Release(); else if (window) LockWindow(noTop); else LockHere();
+        }
+
+        public bool LockWindow(bool noTop)
+        {
+            Failure = null;
+            Target t = Target.Pick(noTop);
+            RECT r;
+            if (t == null || !t.Area(out r))
+            {
+                Failure = "noWindow";
+                Log.Warn("No window to lock to");
+                return false;
+            }
+            target = t;
+            area = r;
+            Device = null;
+            ScreenNumber = 0;
+            Locked = true;
+            Native.ClipCursor(ref area);
+            guard.Start();
+            Log.Info("Locked to window " + t.Name + " " + r + (noTop ? " without its top bar" : ""));
+            Raise();
+            return true;
         }
 
         public bool LockHere()
         {
+            Failure = null;
+            target = null;
             MonitorInfo m = Monitors.AtCursor();
             if (m == null)
             {
@@ -120,14 +150,23 @@ namespace Hemfold
         {
             if (!Locked) return;
             Locked = false;
+            target = null;
             guard.Stop();
             Native.ReleaseClip(IntPtr.Zero);
             Log.Info("Released");
             Raise();
         }
 
+        internal void PretendWindow(string name)
+        {
+            target = new Target();
+            target.Name = name;
+            Locked = true;
+        }
+
         internal void Pretend(MonitorInfo m)
         {
+            target = null;
             area = m.Bounds;
             Device = m.Device;
             ScreenNumber = m.Number;
@@ -144,9 +183,25 @@ namespace Hemfold
             guard.Start();
         }
 
-        private void Guard()
+        internal void Guard()
         {
             if (!Locked) return;
+            if (target != null)
+            {
+                RECT now;
+                if (!target.Area(out now))
+                {
+                    Log.Info("The window " + target.Name + " was closed or minimized, releasing");
+                    Release();
+                    return;
+                }
+                if (now.Left != area.Left || now.Top != area.Top || now.Right != area.Right || now.Bottom != area.Bottom)
+                {
+                    area = now;
+                    Native.ClipCursor(ref area);
+                    return;
+                }
+            }
             RECT current;
             if (!Native.GetClipCursor(out current)) return;
             if (!area.Contains(current)) Native.ClipCursor(ref area);
@@ -154,7 +209,7 @@ namespace Hemfold
 
         private void OnDisplayChanged(object sender, EventArgs e)
         {
-            if (!Locked) return;
+            if (!Locked || target != null) return;
             MonitorInfo m = Monitors.ByDevice(Device);
             if (m == null)
             {

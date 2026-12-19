@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $scriptPath = $MyInvocation.MyCommand.Path
 $splash = $null
 $argList = @($args)
@@ -120,7 +120,8 @@ try {
         $cp.GenerateExecutable = $false
         $cp.OutputAssembly = $out
         $cp.CompilerOptions = '/optimize+'
-        foreach ($r in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll') {
+        $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
+        foreach ($r in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll',(Join-Path $wpf 'UIAutomationClient.dll'),(Join-Path $wpf 'UIAutomationTypes.dll'),(Join-Path $wpf 'WindowsBase.dll')) {
             [void]$cp.ReferencedAssemblies.Add($r)
         }
         if ($splash) { [System.Windows.Forms.Application]::DoEvents() }

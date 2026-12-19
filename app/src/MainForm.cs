@@ -9,7 +9,7 @@ namespace Hemfold
 {
     internal sealed class MainForm : Form
     {
-        private const int W = 520, H = 476, HeaderH = 64;
+        private const int W = 560, HeaderH = 64;
         private readonly TrayApp app;
         private float sc;
         private int tab;
@@ -39,6 +39,8 @@ namespace Hemfold
             if (m != null) Location = new Point(m.Work.Left + (m.Work.Width - Width) / 2, m.Work.Top + (m.Work.Height - Height) / 2);
             Build();
         }
+
+        private int H { get { return app.Cfg.WindowMode ? 600 : 516; } }
 
         private int D(float v) { return (int)Math.Round(v * sc); }
 
@@ -109,6 +111,7 @@ namespace Hemfold
         {
             if (IsDisposed) return;
             SuspendLayout();
+            if (Height != D(H)) Height = D(H);
             Control[] old = new Control[Controls.Count];
             Controls.CopyTo(old, 0);
             Controls.Clear();
@@ -224,8 +227,9 @@ namespace Hemfold
             content.Controls.Add(status);
 
             Card opts = new Card(sc);
-            opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(168));
-            opts.Dividers.Add(D(84));
+            int rows = app.Cfg.WindowMode ? 4 : 3;
+            opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(84) * rows);
+            for (int i = 1; i < rows; i++) opts.Dividers.Add(D(84) * i);
             activeToggle = new Toggle(sc, app.Cfg.Enabled);
             activeToggle.Changed += delegate { app.SetEnabled(activeToggle.Checked); };
             AddRow(opts, 0, D(84), L.T("active"), L.T("activeHint"), activeToggle);
@@ -233,6 +237,15 @@ namespace Hemfold
             keyBox.Recording += app.SuspendHotkey;
             keyBox.Changed += delegate { app.SetHotkey(keyBox.Value); };
             keyHint = AddRow(opts, D(84), D(84), L.T("shortcut"), L.T("shortcutHint"), keyBox);
+            Segmented mode = new Segmented(sc, new[] { L.T("lockScreen"), L.T("lockWindow") }, app.Cfg.WindowMode ? 1 : 0);
+            mode.Changed += delegate { bool w = mode.SelectedIndex == 1; BeginInvoke((Action)delegate { app.SetWindowMode(w); }); };
+            AddRow(opts, D(84) * 2, D(84), L.T("lockTo"), L.T("lockToHint"), mode);
+            if (app.Cfg.WindowMode)
+            {
+                Toggle noTop = new Toggle(sc, app.Cfg.NoTop);
+                noTop.Changed += delegate { app.SetNoTop(noTop.Checked); };
+                AddRow(opts, D(84) * 3, D(84), L.T("noTop"), L.T("noTopHint"), noTop);
+            }
             content.Controls.Add(opts);
         }
 
@@ -262,10 +275,11 @@ namespace Hemfold
             content.Controls.Add(card);
 
             Card more = new Card(sc);
-            more.Bounds = new Rectangle(pad, card.Bottom + D(14), cw, tall * 2);
-            more.Dividers.Add(tall);
+            more.Bounds = new Rectangle(pad, card.Bottom + D(14), cw, Program.Packaged ? tall : tall * 2);
+            if (!Program.Packaged) more.Dividers.Add(tall);
             AddRow(more, 0, tall, L.T("logs"), null, new PillButton(sc, L.T("open"), false, delegate { OpenLogs(); }, 34));
-            if (Install.IsInstalledCopy)
+            if (Program.Packaged) { }
+            else if (Install.IsInstalledCopy)
             {
                 PillButton un = new PillButton(sc, L.T("uninstall"), false, delegate { Uninstall(); }, 34);
                 AddRow(more, tall, tall, L.T("uninstallTitle"), L.T("uninstallHint"), un);
@@ -320,9 +334,9 @@ namespace Hemfold
             Label about = Ui.Centered(L.T("about"), Fonts.Body(15f * sc), p.Text, p.Bg, inner, version.Bottom + D(18));
             about.Left = (width - inner) / 2;
             content.Controls.Add(about);
-            Label by = Ui.Centered(L.T("createdBy"), Fonts.Body(13f * sc), p.Muted, p.Bg, width, 0);
-            by.Top = content.Height - D(28) - by.Height;
-            content.Controls.Add(by);
+            NovaLink nova = new NovaLink(sc, "NovaFox", L.T("novaSub"));
+            nova.Location = new Point((width - nova.Width) / 2, content.Height - D(28) - nova.Height);
+            content.Controls.Add(nova);
         }
 
         private static void OpenLogs()

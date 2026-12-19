@@ -5,12 +5,14 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Hemfold")]
-[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
 
 namespace Hemfold
 {
@@ -22,13 +24,35 @@ namespace Hemfold
         internal static string AppDir;
         internal static Form Splash;
         internal static readonly bool Test = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HEMFOLD_HOME"));
+        internal static bool IsExe;
+        internal static string PackageFamily;
+        internal static bool Packaged { get { return PackageFamily != null; } }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int GetCurrentPackageFamilyName(ref uint length, StringBuilder name);
+
+        private static string FindPackage()
+        {
+            try
+            {
+                uint len = 256;
+                StringBuilder sb = new StringBuilder((int)len);
+                return GetCurrentPackageFamilyName(ref len, sb) == 0 && sb.Length > 0 ? sb.ToString() : null;
+            }
+            catch { return null; }
+        }
+
+        internal static void OpenPath(string path)
+        {
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch (Exception ex) { Log.Warn("Could not open " + path + ": " + ex.Message); }
+        }
 
         public static string Version
         {
             get { Version v = typeof(Program).Assembly.GetName().Version; return v.Major + "." + v.Minor + "." + v.Build; }
         }
 
-        internal static string AppRoot { get { return Path.GetDirectoryName(AppDir); } }
+        internal static string AppRoot { get { return IsExe ? AppDir : Path.GetDirectoryName(AppDir); } }
         internal static string DataDir { get { return Path.Combine(Root, "data"); } }
         internal static string LogsDir { get { return Path.Combine(Root, "logs"); } }
         internal static string AssetsDir { get { return Path.Combine(AppRoot, "assets"); } }
@@ -40,15 +64,30 @@ namespace Hemfold
                    "\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"";
         }
 
-        internal static string LaunchCommand { get { return "\"" + LauncherExe + "\" " + ArgsFor(Script); } }
+        internal static string LaunchCommand { get { return IsExe ? "\"" + Script + "\"" : "\"" + LauncherExe + "\" " + ArgsFor(Script); } }
+
+        public static int RunFromExe(string exe, string[] args)
+        {
+            IsExe = true;
+            PackageFamily = FindPackage();
+            string home = null;
+            if (PackageFamily != null) home = Path.Combine(Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages"), PackageFamily), "LocalState");
+            if (PackageFamily != null && Startup.LaunchedByTask()) { string[] b = new string[(args ?? new string[0]).Length + 1]; if (args != null) args.CopyTo(b, 0); b[b.Length - 1] = "--autostart"; args = b; }
+            return Run(exe, args, null, home);
+        }
 
         public static int RunFromScript(string scriptPath, string[] args, object splash)
+        {
+            return Run(scriptPath, args, splash, null);
+        }
+
+        private static int Run(string scriptPath, string[] args, object splash, string fixedRoot)
         {
             Script = scriptPath;
             AppDir = Path.GetDirectoryName(scriptPath);
             Splash = splash as Form;
             string home = Environment.GetEnvironmentVariable("HEMFOLD_HOME");
-            Root = string.IsNullOrEmpty(home) ? AppRoot : home;
+            Root = fixedRoot ?? (string.IsNullOrEmpty(home) ? AppRoot : home);
             try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
 
             List<string> a = new List<string>(args ?? new string[0]);
@@ -57,7 +96,11 @@ namespace Hemfold
             if (render >= 0 && render + 1 < a.Count) { DevRender.Run(a[render + 1]); return 0; }
             int assets = a.IndexOf("--write-assets");
             if (assets >= 0 && assets + 1 < a.Count) { Install.WriteAssets(a[assets + 1]); return 0; }
-            if (a.Contains("--selftest")) return DevRender.InstallTest();
+            int tiles = a.IndexOf("--store-images");
+            if (tiles >= 0 && tiles + 1 < a.Count) { Install.WriteStoreImages(a[tiles + 1]); return 0; }
+            int st = a.IndexOf("--selftest");
+            if (st >= 0 && st + 1 < a.Count && a[st + 1] == "window") return DevRender.WindowTest();
+            if (st >= 0) return DevRender.InstallTest();
             bool autostart = a.Contains("--autostart");
 
             try { Application.EnableVisualStyles(); } catch { }
@@ -93,7 +136,7 @@ namespace Hemfold
                 return 0;
             }
 
-            if (!autostart && Install.NeedsWelcome)
+            if (!autostart && !Packaged && Install.NeedsWelcome)
             {
                 Settings cfg = Settings.Load();
                 L.Lang = cfg.Language;
@@ -184,6 +227,7 @@ namespace Hemfold
 
         public static void Set(bool on)
         {
+            if (Program.Packaged) { StoreCall("Set", on); return; }
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
@@ -199,6 +243,7 @@ namespace Hemfold
 
         public static bool IsSet()
         {
+            if (Program.Packaged) { object r = StoreCall("IsSet", null); return r is bool && (bool)r; }
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey))
@@ -210,8 +255,23 @@ namespace Hemfold
             catch { return false; }
         }
 
+        public static bool LaunchedByTask() { object r = StoreCall("AtStartup", null); return r is bool && (bool)r; }
+
+        private static object StoreCall(string name, object arg)
+        {
+            try
+            {
+                Type t = typeof(Program).Assembly.GetType("Hemfold.StoreTask");
+                if (t == null) return null;
+                MethodInfo m = t.GetMethod(name);
+                return m.Invoke(null, m.GetParameters().Length == 0 ? null : new[] { arg });
+            }
+            catch (Exception ex) { Log.Warn("Startup task: " + (ex.InnerException ?? ex).Message); return null; }
+        }
+
         public static void Remove()
         {
+            if (Program.Packaged) return;
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
@@ -223,6 +283,38 @@ namespace Hemfold
 
     internal static class DevRender
     {
+        public static int WindowTest()
+        {
+            string exe = Environment.GetEnvironmentVariable("HEMFOLD_WINDOW");
+            IntPtr found = IntPtr.Zero;
+            foreach (Process p in Process.GetProcesses())
+            {
+                try { if (p.MainWindowHandle != IntPtr.Zero && string.Equals(p.ProcessName, exe, StringComparison.OrdinalIgnoreCase)) { found = p.MainWindowHandle; break; } }
+                catch { }
+            }
+            if (found == IntPtr.Zero) { Console.WriteLine("No window for " + exe); return 1; }
+            Native.ShowWindow(found, 9);
+            SetFg(found);
+            Thread.Sleep(600);
+            foreach (bool noTop in new[] { false, true })
+            {
+                Fence f = new Fence();
+                bool ok = f.LockWindow(noTop);
+                for (int i = 0; i < 12; i++) { Thread.Sleep(300); f.Guard(); }
+                RECT clip;
+                Native.GetClipCursor(out clip);
+                RECT win;
+                Native.GetWindowRect(found, out win);
+                Console.WriteLine((noTop ? "No top bar: " : "Window: ") + ok + " " + f.WindowName + " clip " + clip + " window " + win);
+                f.Release();
+                f.Dispose();
+            }
+            return 0;
+        }
+
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        private static void SetFg(IntPtr h) { try { SetForegroundWindow(h); } catch { } }
+
         public static int InstallTest()
         {
             if (!Program.Test || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HEMFOLD_INSTALL"))) { Console.WriteLine("Needs HEMFOLD_HOME and HEMFOLD_INSTALL"); return 1; }
@@ -263,6 +355,15 @@ namespace Hemfold
                 Shot(app, 0, Path.Combine(dir, theme + "-en-home-locked.png"));
                 L.Lang = "fr";
                 Shot(app, 0, Path.Combine(dir, theme + "-fr-home-locked.png"));
+                app.Cfg.WindowMode = true;
+                app.Fence.PretendWindow("Hexline");
+                Shot(app, 0, Path.Combine(dir, theme + "-fr-home-window.png"));
+                L.Lang = "en";
+                Shot(app, 0, Path.Combine(dir, theme + "-en-home-window.png"));
+                app.Fence.Release();
+                Shot(app, 0, Path.Combine(dir, theme + "-en-home-windowmode.png"));
+                app.Cfg.WindowMode = false;
+                using (Bitmap b = Osd.Render(L.F("osdWindow", "Hexline"), Mark.Locked, 1.5f)) b.Save(Path.Combine(dir, theme + "-osd-window.png"), ImageFormat.Png);
                 app.Fence.Dispose();
                 using (Bitmap b = Osd.Render(L.F("osdLocked", 2), Mark.Locked, 1.5f)) b.Save(Path.Combine(dir, theme + "-osd-locked.png"), ImageFormat.Png);
                 L.Lang = "en";

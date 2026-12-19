@@ -69,7 +69,7 @@ namespace Hemfold
         public string StatusTitle()
         {
             if (!Cfg.Enabled) return L.T("statusOff");
-            if (Fence.Locked) return L.F("statusLocked", Fence.ScreenNumber);
+            if (Fence.Locked) return Fence.OnWindow ? L.F("statusWindow", Fence.WindowName) : L.F("statusLocked", Fence.ScreenNumber);
             return L.T("statusFree");
         }
 
@@ -78,16 +78,19 @@ namespace Hemfold
             string key = Cfg.Hotkey.IsEmpty || HotkeyTaken ? null : Cfg.Hotkey.Display();
             if (!Cfg.Enabled) return L.T("hintOff");
             if (Fence.Locked) return key == null ? L.T("hintLockedTray") : L.F("hintLocked", key);
-            return key == null ? L.T("hintNoKey") : L.F("hintFree", key);
+            return key == null ? L.T("hintNoKey") : L.F(Cfg.WindowMode ? "hintFreeWindow" : "hintFree", key);
         }
 
         public void ToggleLock()
         {
             if (!Fence.Locked && !Cfg.Enabled) return;
-            Fence.Toggle();
-            if (!Cfg.ShowMessage || preview) return;
+            Fence.Toggle(Cfg.WindowMode, Cfg.NoTop);
+            if (preview) return;
             if (osd == null) osd = new Osd();
-            if (Fence.Locked) osd.Flash(L.F("osdLocked", Fence.ScreenNumber), Mark.Locked, Monitors.ByDevice(Fence.Device));
+            if (!Fence.Locked && Fence.Failure != null) { osd.Flash(L.T("osdNoWindow"), Mark.Off, Monitors.AtCursor()); return; }
+            if (!Cfg.ShowMessage) return;
+            if (Fence.Locked && Fence.OnWindow) osd.Flash(L.F("osdWindow", Fence.WindowName), Mark.Locked, Monitors.AtCursor());
+            else if (Fence.Locked) osd.Flash(L.F("osdLocked", Fence.ScreenNumber), Mark.Locked, Monitors.ByDevice(Fence.Device));
             else osd.Flash(L.T("osdFree"), Mark.Free, Monitors.AtCursor());
         }
 
@@ -155,6 +158,21 @@ namespace Hemfold
             Startup.Set(on);
         }
 
+        public void SetWindowMode(bool on)
+        {
+            Cfg.WindowMode = on;
+            Cfg.Save();
+            Log.Info(on ? "Lock to window" : "Lock to screen");
+            Notify();
+            if (window != null) window.Rebuild();
+        }
+
+        public void SetNoTop(bool on)
+        {
+            Cfg.NoTop = on;
+            Cfg.Save();
+        }
+
         public void SetShowMessage(bool on)
         {
             Cfg.ShowMessage = on;
@@ -217,7 +235,7 @@ namespace Hemfold
             miTitle.Font = Fonts.Strong(px);
             menu.Renderer = new MenuRenderer();
             menu.BackColor = p.Surface;
-            miLock.Text = Fence.Locked ? L.T("menuUnlock") : L.T("menuLock");
+            miLock.Text = Fence.Locked ? L.T("menuUnlock") : L.T(Cfg.WindowMode ? "menuLockWindow" : "menuLock");
             miLock.Enabled = Fence.Locked || Cfg.Enabled;
             miLock.ShortcutKeyDisplayString = Cfg.Hotkey.IsEmpty || !Cfg.Enabled ? "" : Cfg.Hotkey.Display();
             miActive.Text = L.T("menuActive");
