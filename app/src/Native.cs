@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace MouseFence
+namespace Hemfold
 {
     [StructLayout(LayoutKind.Sequential)]
     internal struct RECT

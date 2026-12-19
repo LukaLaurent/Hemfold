@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal static class Ui
     {
@@ -282,14 +282,17 @@ namespace MouseFence
     internal sealed class PillButton : Painted
     {
         private readonly bool primary;
+        public bool Danger;
 
-        public PillButton(float sc, string text, bool primary, EventHandler click) : base(sc)
+        public PillButton(float sc, string text, bool primary, EventHandler click) : this(sc, text, primary, click, 40) { }
+
+        public PillButton(float sc, string text, bool primary, EventHandler click, int height) : base(sc)
         {
             this.primary = primary;
             Text = text;
-            Font = Fonts.Strong(13.5f * sc);
+            Font = Fonts.Strong((height < 38 ? 13f : 13.5f) * sc);
             Size s = TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPadding);
-            Size = new Size(s.Width + D(36), D(40));
+            Size = new Size(s.Width + D(height < 38 ? 28 : 36), D(height));
             if (click != null) Click += click;
         }
 
@@ -304,14 +307,14 @@ namespace MouseFence
             Graphics g = Prepare(e);
             Palette p = Theme.P;
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Color fill = primary ? (Hover ? p.OrangeHover : p.Orange) : (Hover ? p.HoverFill : p.Surface);
+            Color fill = !Enabled ? p.HoverFill : Danger ? (Hover ? ControlPaint.Dark(p.Danger, 0.05f) : p.Danger) : primary ? (Hover ? p.OrangeHover : p.Orange) : (Hover ? p.HoverFill : p.Surface);
             using (GraphicsPath path = Icons.Rounded(r, 10 * Sc))
             using (SolidBrush br = new SolidBrush(fill))
             {
                 g.FillPath(br, path);
-                if (!primary) using (Pen pen = new Pen(p.Border, Math.Max(1f, Sc))) g.DrawPath(pen, path);
+                if (!primary && Enabled) using (Pen pen = new Pen(p.Border, Math.Max(1f, Sc))) g.DrawPath(pen, path);
             }
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, primary ? p.OnOrange : p.Text,
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, !Enabled ? p.Faint : Danger ? Color.White : primary ? p.OnOrange : p.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             if (ShowRing) Ring(g, RectangleF.Inflate(r, -1, -1), 10 * Sc);
         }

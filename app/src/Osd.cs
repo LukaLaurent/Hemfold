@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class Osd : Form
     {

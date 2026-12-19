@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class TrayApp : ApplicationContext
     {
@@ -52,7 +52,7 @@ namespace MouseFence
 
             Log.Info("Started, version " + Program.Version + ", shortcut " + Cfg.Hotkey.Serialize() + (HotkeyTaken ? " (taken)" : ""));
             if (showWindow) Post(OpenWindow);
-            if (HotkeyTaken) tray.ShowBalloonTip(6000, "MouseFence", L.F("balloonTaken", Cfg.Hotkey.Display()), ToolTipIcon.Warning);
+            if (HotkeyTaken) tray.ShowBalloonTip(6000, "Hemfold", L.F("balloonTaken", Cfg.Hotkey.Display()), ToolTipIcon.Warning);
         }
 
         public void Post(Action a)
@@ -185,7 +185,7 @@ namespace MouseFence
             trayIcon = Icons.MakeIcon(Math.Max(16, SystemInformation.SmallIconSize.Width), CurrentMark);
             tray.Icon = trayIcon;
             if (old != null) old.Dispose();
-            string tip = "MouseFence\n" + StatusTitle();
+            string tip = "Hemfold\n" + StatusTitle();
             tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
@@ -195,7 +195,7 @@ namespace MouseFence
             m.ShowImageMargin = false;
             m.ShowCheckMargin = true;
             m.Padding = new Padding(2, 4, 2, 4);
-            miTitle = new ToolStripMenuItem("MouseFence");
+            miTitle = new ToolStripMenuItem("Hemfold");
             miTitle.Enabled = false;
             miLock = new ToolStripMenuItem("", null, delegate { ToggleLock(); });
             miActive = new ToolStripMenuItem("", null, delegate { SetEnabled(!Cfg.Enabled); });

@@ -4,7 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class Settings
     {
@@ -87,11 +87,11 @@ namespace MouseFence
                 lock (gate)
                 {
                     Directory.CreateDirectory(Program.LogsDir);
-                    string path = Path.Combine(Program.LogsDir, "MouseFence.log");
+                    string path = Path.Combine(Program.LogsDir, "Hemfold.log");
                     FileInfo fi = new FileInfo(path);
                     if (fi.Exists && fi.Length > 1024 * 1024)
                     {
-                        File.Copy(path, Path.Combine(Program.LogsDir, "MouseFence.old.log"), true);
+                        File.Copy(path, Path.Combine(Program.LogsDir, "Hemfold.old.log"), true);
                         File.Delete(path);
                     }
                     File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + level + " " + message + Environment.NewLine, Encoding.UTF8);

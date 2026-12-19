@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Drawing.Text;
 using Microsoft.Win32;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class Palette
     {
@@ -70,38 +70,53 @@ namespace MouseFence
     internal static class Fonts
     {
         private static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>();
-        private static string headFamily, bodyFamily, strongFamily;
-        private static FontStyle headStyle, strongStyle;
+        private static readonly PrivateFontCollection pfc = new PrivateFontCollection();
+        private static readonly Dictionary<string, FontFamily> families = new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
+        private static string head = "Segoe UI Semibold", body = "Segoe UI", strong = "Segoe UI Semibold";
+        private static bool loaded;
 
-        static Fonts()
+        [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int AddFontResourceEx(string file, uint flags, IntPtr reserved);
+
+        public static void Load(string dir)
         {
-            HashSet<string> installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (InstalledFontCollection fc = new InstalledFontCollection())
-                foreach (FontFamily f in fc.Families) installed.Add(f.Name);
-
-            if (installed.Contains("Poppins SemiBold")) { headFamily = "Poppins SemiBold"; headStyle = FontStyle.Regular; }
-            else if (installed.Contains("Poppins")) { headFamily = "Poppins"; headStyle = FontStyle.Bold; }
-            else { headFamily = "Segoe UI Semibold"; headStyle = FontStyle.Regular; }
-
-            if (installed.Contains("Inter")) bodyFamily = "Inter"; else bodyFamily = "Segoe UI";
-            if (installed.Contains("Inter SemiBold")) { strongFamily = "Inter SemiBold"; strongStyle = FontStyle.Regular; }
-            else if (installed.Contains("Inter")) { strongFamily = "Inter"; strongStyle = FontStyle.Bold; }
-            else { strongFamily = "Segoe UI Semibold"; strongStyle = FontStyle.Regular; }
+            if (loaded) return;
+            loaded = true;
+            foreach (string f in new[] { "Poppins-SemiBold.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf" })
+            {
+                string path = System.IO.Path.Combine(dir, f);
+                if (!System.IO.File.Exists(path)) continue;
+                try
+                {
+                    AddFontResourceEx(path, 0x10, IntPtr.Zero);
+                    pfc.AddFontFile(path);
+                }
+                catch { }
+            }
+            foreach (FontFamily fam in pfc.Families) families[fam.Name] = fam;
+            if (families.ContainsKey("SD Poppins SemiBold")) head = "SD Poppins SemiBold";
+            if (families.ContainsKey("SD Inter")) body = "SD Inter";
+            if (families.ContainsKey("SD Inter SemiBold")) strong = "SD Inter SemiBold";
         }
 
-        public static Font Head(float px) { return Get(headFamily, headStyle, px); }
-        public static Font Body(float px) { return Get(bodyFamily, FontStyle.Regular, px); }
-        public static Font Strong(float px) { return Get(strongFamily, strongStyle, px); }
+        public static Font Head(float px) { return Get(head, px); }
+        public static Font Body(float px) { return Get(body, px); }
+        public static Font Strong(float px) { return Get(strong, px); }
 
-        private static Font Get(string family, FontStyle style, float px)
+        private static Font Get(string family, float px)
         {
+            if (!loaded && Program.AppDir != null) Load(System.IO.Path.Combine(Program.AssetsDir, "fonts"));
             px = (float)Math.Round(px, 1);
-            string key = family + "|" + style + "|" + px;
+            string key = family + "|" + px;
             Font f;
-            if (!cache.TryGetValue(key, out f))
+            lock (cache)
             {
-                f = new Font(family, px, style, GraphicsUnit.Pixel);
-                cache[key] = f;
+                if (!cache.TryGetValue(key, out f))
+                {
+                    FontFamily fam;
+                    f = families.TryGetValue(family, out fam) ? new Font(fam, px, FontStyle.Regular, GraphicsUnit.Pixel) : new Font(family, px, FontStyle.Regular, GraphicsUnit.Pixel);
+                    cache[key] = f;
+                }
             }
             return f;
         }

@@ -5,11 +5,11 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class MainForm : Form
     {
-        private const int W = 520, H = 400, HeaderH = 64;
+        private const int W = 520, H = 476, HeaderH = 64;
         private readonly TrayApp app;
         private float sc;
         private int tab;
@@ -33,7 +33,7 @@ namespace MouseFence
             DoubleBuffered = true;
             KeyPreview = true;
             ShowInTaskbar = true;
-            Text = "MouseFence";
+            Text = "Hemfold";
             Icon = Icons.MakeIcon(Math.Max(32, D(32)), Mark.Free);
             Size = new Size(D(W), D(H));
             if (m != null) Location = new Point(m.Work.Left + (m.Work.Width - Width) / 2, m.Work.Top + (m.Work.Height - Height) / 2);
@@ -130,7 +130,7 @@ namespace MouseFence
             header.MouseDown += Drag;
 
             Font hf = Fonts.Head(18f * sc);
-            int x = D(60) + TextRenderer.MeasureText("MouseFence", hf, Size.Empty, TextFormatFlags.NoPadding).Width + D(12);
+            int x = D(60) + TextRenderer.MeasureText("Hemfold", hf, Size.Empty, TextFormatFlags.NoPadding).Width + D(12);
             string[] names = { L.T("tabHome"), L.T("tabSettings"), L.T("tabAbout") };
             for (int i = 0; i < names.Length; i++)
             {
@@ -170,7 +170,7 @@ namespace MouseFence
             Icons.Smooth(g);
             g.DrawImage(logo, D(20), (header.Height - logo.Height) / 2);
             Font hf = Fonts.Head(18f * sc);
-            TextRenderer.DrawText(g, "MouseFence", hf, new Rectangle(D(60), 0, D(200), header.Height), p.Text,
+            TextRenderer.DrawText(g, "Hemfold", hf, new Rectangle(D(60), 0, D(200), header.Height), p.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             using (Pen pen = new Pen(p.Border, Math.Max(1f, (float)Math.Floor(sc))))
                 g.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
@@ -195,10 +195,11 @@ namespace MouseFence
                 t.Location = new Point(D(20), top + (height - t.PreferredHeight) / 2);
                 return null;
             }
-            t.Location = new Point(D(20), top + D(14));
             Label h = Ui.Text(hint, Fonts.Body(13f * sc), p.Muted, p.Surface);
-            h.Location = new Point(D(20), top + D(38));
             h.MaximumSize = new Size(control.Left - D(36), 0);
+            int block = t.PreferredHeight + D(5) + h.PreferredHeight;
+            t.Location = new Point(D(20), top + (height - block) / 2);
+            h.Location = new Point(D(20), t.Top + t.PreferredHeight + D(5));
             card.Controls.Add(h);
             return h;
         }
@@ -209,7 +210,7 @@ namespace MouseFence
             int pad = D(24), cw = content.Width - 2 * pad;
 
             Card status = new Card(sc);
-            status.Bounds = new Rectangle(pad, pad, cw, D(116));
+            status.Bounds = new Rectangle(pad, pad, cw, D(136));
             glyph = new StatusGlyph(sc);
             glyph.Location = new Point(D(22), (status.Height - glyph.Height) / 2);
             statusTitle = Ui.Text("", Fonts.Head(18.5f * sc), p.Text, p.Surface);
@@ -223,21 +224,21 @@ namespace MouseFence
             content.Controls.Add(status);
 
             Card opts = new Card(sc);
-            opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(140));
-            opts.Dividers.Add(D(70));
+            opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(168));
+            opts.Dividers.Add(D(84));
             activeToggle = new Toggle(sc, app.Cfg.Enabled);
             activeToggle.Changed += delegate { app.SetEnabled(activeToggle.Checked); };
-            AddRow(opts, 0, D(70), L.T("active"), L.T("activeHint"), activeToggle);
+            AddRow(opts, 0, D(84), L.T("active"), L.T("activeHint"), activeToggle);
             keyBox = new KeyBox(sc, app.Cfg.Hotkey);
             keyBox.Recording += app.SuspendHotkey;
             keyBox.Changed += delegate { app.SetHotkey(keyBox.Value); };
-            keyHint = AddRow(opts, D(70), D(70), L.T("shortcut"), L.T("shortcutHint"), keyBox);
+            keyHint = AddRow(opts, D(84), D(84), L.T("shortcut"), L.T("shortcutHint"), keyBox);
             content.Controls.Add(opts);
         }
 
         private void BuildSettings()
         {
-            int pad = D(24), cw = content.Width - 2 * pad, row = D(58);
+            int pad = D(24), cw = content.Width - 2 * pad, row = D(54), tall = D(68);
             Card card = new Card(sc);
             card.Bounds = new Rectangle(pad, pad, cw, row * 4);
             for (int i = 1; i < 4; i++) card.Dividers.Add(row * i);
@@ -260,9 +261,48 @@ namespace MouseFence
             AddRow(card, row * 3, row, L.T("message"), null, message);
             content.Controls.Add(card);
 
-            PillButton logs = new PillButton(sc, L.T("logs"), false, delegate { OpenLogs(); });
-            logs.Location = new Point(pad, card.Bottom + D(16));
-            content.Controls.Add(logs);
+            Card more = new Card(sc);
+            more.Bounds = new Rectangle(pad, card.Bottom + D(14), cw, tall * 2);
+            more.Dividers.Add(tall);
+            AddRow(more, 0, tall, L.T("logs"), null, new PillButton(sc, L.T("open"), false, delegate { OpenLogs(); }, 34));
+            if (Install.IsInstalledCopy)
+            {
+                PillButton un = new PillButton(sc, L.T("uninstall"), false, delegate { Uninstall(); }, 34);
+                AddRow(more, tall, tall, L.T("uninstallTitle"), L.T("uninstallHint"), un);
+            }
+            else
+            {
+                PillButton inst = new PillButton(sc, L.T("install"), true, delegate { InstallNow(); }, 34);
+                AddRow(more, tall, tall, L.T("installTitle"), L.T("installHint"), inst);
+            }
+            content.Controls.Add(more);
+        }
+
+        private void Uninstall()
+        {
+            if (!Dialogs.Confirm(this, L.T("uninstallTitle"), L.T("uninstallAsk"), L.T("uninstall"), true)) return;
+            Install.Uninstall();
+            Dialogs.Info(this, L.T("uninstallTitle"), L.T("uninstallDone"));
+            app.ExitApp();
+        }
+
+        private void InstallNow()
+        {
+            string installed;
+            DialogResult r;
+            using (WelcomeForm w = new WelcomeForm(app.Cfg))
+            {
+                w.StartPosition = FormStartPosition.CenterParent;
+                r = w.ShowDialog(this);
+                installed = w.InstalledScript;
+            }
+            if (r != DialogResult.OK) return;
+            if (installed != null)
+            {
+                Install.Launch(installed);
+                app.ExitApp();
+            }
+            else Rebuild();
         }
 
         private void BuildAbout()
@@ -272,11 +312,11 @@ namespace MouseFence
             ImageBox icon = new ImageBox(sc, Icons.App(D(80), Mark.Free));
             icon.Location = new Point((width - icon.Width) / 2, D(28));
             content.Controls.Add(icon);
-            Label name = Ui.Centered("MouseFence", Fonts.Head(24f * sc), p.Text, p.Bg, width, icon.Bottom + D(14));
+            Label name = Ui.Centered("Hemfold", Fonts.Head(24f * sc), p.Text, p.Bg, width, icon.Bottom + D(14));
             content.Controls.Add(name);
-            Label version = Ui.Centered(L.F("version", Program.Version), Fonts.Body(13.5f * sc), p.Muted, p.Bg, width, name.Bottom + D(2));
+            Label version = Ui.Centered(L.F("versionLabel", Program.Version), Fonts.Body(13.5f * sc), p.Muted, p.Bg, width, name.Bottom + D(2));
             content.Controls.Add(version);
-            int inner = width - D(96);
+            int inner = width - D(40);
             Label about = Ui.Centered(L.T("about"), Fonts.Body(15f * sc), p.Text, p.Bg, inner, version.Bottom + D(18));
             about.Left = (width - inner) / 2;
             content.Controls.Add(about);

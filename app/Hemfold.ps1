@@ -1,5 +1,100 @@
 ﻿$ErrorActionPreference = 'Stop'
 $scriptPath = $MyInvocation.MyCommand.Path
+$splash = $null
+$argList = @($args)
+$quiet = @('--selftest', '--render-ui', '--exit', '--write-assets', '--uninstall', '--autostart') | Where-Object { $argList -contains $_ }
+
+function Show-Splash {
+    $existing = $null
+    if ([System.Threading.Mutex]::TryOpenExisting('Local\Hemfold-3b7d9a41', [ref]$existing)) { $existing.Dispose(); return $null }
+    $ab = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'HemfoldSplash'), 'Run')
+    $tb = $ab.DefineDynamicModule('HemfoldSplash').DefineType('HemfoldSplash.Native', 'Public,Class')
+    [void]$tb.DefinePInvokeMethod('SetProcessDpiAwarenessContext', 'user32.dll', 'Public,Static,PinvokeImpl', 'Standard', [bool], [Type[]]@([IntPtr]), 'Winapi', 'Auto')
+    [void]$tb.DefinePInvokeMethod('DwmSetWindowAttribute', 'dwmapi.dll', 'Public,Static,PinvokeImpl', 'Standard', [int], [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int]), 'Winapi', 'Auto')
+    $native = $tb.CreateType()
+    try { [void]$native::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch { }
+    $root = Split-Path -Parent (Split-Path -Parent $scriptPath)
+    $assets = Join-Path $root 'assets'
+    $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    $sc = $g.DpiX / 96.0
+    $g.Dispose()
+    $fonts = New-Object System.Drawing.Text.PrivateFontCollection
+    foreach ($f in 'Poppins-SemiBold.ttf', 'Inter-Regular.ttf') {
+        $p = Join-Path $assets ('fonts\' + $f)
+        if (Test-Path $p) { $fonts.AddFontFile($p) }
+    }
+    $head = 'Segoe UI Semibold'; $body = 'Segoe UI'
+    foreach ($fam in $fonts.Families) {
+        if ($fam.Name -like '*Poppins*') { $head = $fam }
+        if ($fam.Name -like '*Inter*') { $body = $fam }
+    }
+    $charcoal = [System.Drawing.Color]::FromArgb(32, 37, 43)
+    $form = New-Object System.Windows.Forms.Form
+    $form.FormBorderStyle = 'None'
+    $form.StartPosition = 'CenterScreen'
+    $form.ShowInTaskbar = $true
+    $form.Text = 'Hemfold'
+    $form.BackColor = $charcoal
+    $form.ClientSize = New-Object System.Drawing.Size ([int](360 * $sc)), ([int](250 * $sc))
+    $ico = Join-Path $assets 'icon.ico'
+    if (Test-Path $ico) { $form.Icon = New-Object System.Drawing.Icon $ico }
+    $logoPath = Join-Path $assets 'logo.png'
+    if (Test-Path $logoPath) {
+        $logo = New-Object System.Windows.Forms.PictureBox
+        $logo.SizeMode = 'Zoom'
+        $logo.Image = [System.Drawing.Image]::FromFile($logoPath)
+        $logo.Size = New-Object System.Drawing.Size ([int](72 * $sc)), ([int](72 * $sc))
+        $logo.Location = New-Object System.Drawing.Point ([int](($form.ClientSize.Width - $logo.Width) / 2)), ([int](40 * $sc))
+        $form.Controls.Add($logo)
+    }
+    $title = New-Object System.Windows.Forms.Label
+    $title.UseCompatibleTextRendering = $true
+    $title.Text = 'Hemfold'
+    $title.ForeColor = [System.Drawing.Color]::FromArgb(245, 243, 239)
+    $title.Font = New-Object System.Drawing.Font($head, [single](20 * $sc), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+    $title.TextAlign = 'MiddleCenter'
+    $title.SetBounds(0, [int](122 * $sc), $form.ClientSize.Width, [int](34 * $sc))
+    $form.Controls.Add($title)
+    $sub = New-Object System.Windows.Forms.Label
+    $sub.UseCompatibleTextRendering = $true
+    $sub.Text = if ([Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'fr') { 'Chargement...' } else { 'Loading...' }
+    $sub.ForeColor = [System.Drawing.Color]::FromArgb(163, 170, 177)
+    $sub.Font = New-Object System.Drawing.Font($body, [single](13 * $sc), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+    $sub.TextAlign = 'MiddleCenter'
+    $sub.SetBounds(0, [int](158 * $sc), $form.ClientSize.Width, [int](22 * $sc))
+    $form.Controls.Add($sub)
+    $novaPath = Join-Path $assets 'nova.png'
+    $powered = New-Object System.Windows.Forms.Label
+    $powered.UseCompatibleTextRendering = $true
+    $powered.Text = 'Powered by Nova'
+    $powered.ForeColor = [System.Drawing.Color]::FromArgb(111, 118, 126)
+    $powered.Font = New-Object System.Drawing.Font($body, [single](11.5 * $sc), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+    $powered.AutoSize = $true
+    $form.Controls.Add($powered)
+    $pw = $powered.PreferredWidth
+    $nw = [int](18 * $sc)
+    $x = [int](($form.ClientSize.Width - $pw - $nw - 6 * $sc) / 2)
+    $y = [int](212 * $sc)
+    if (Test-Path $novaPath) {
+        $nova = New-Object System.Windows.Forms.PictureBox
+        $nova.SizeMode = 'Zoom'
+        $nova.Image = [System.Drawing.Image]::FromFile($novaPath)
+        $nova.SetBounds($x, $y, $nw, $nw)
+        $form.Controls.Add($nova)
+        $x += $nw + [int](6 * $sc)
+    }
+    $powered.Location = New-Object System.Drawing.Point $x, ([int]($y + ($nw - $powered.PreferredHeight) / 2))
+    $form.Show()
+    try {
+        $round = 2
+        [void]$native::DwmSetWindowAttribute($form.Handle, 33, [ref]$round, 4)
+        $dark = 1
+        [void]$native::DwmSetWindowAttribute($form.Handle, 20, [ref]$dark, 4)
+    } catch { }
+    $form.Refresh()
+    [System.Windows.Forms.Application]::DoEvents()
+    return $form
+}
 
 $sources = @(
 @'
@@ -9,7 +104,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal static class Ui
     {
@@ -287,14 +382,17 @@ namespace MouseFence
     internal sealed class PillButton : Painted
     {
         private readonly bool primary;
+        public bool Danger;
 
-        public PillButton(float sc, string text, bool primary, EventHandler click) : base(sc)
+        public PillButton(float sc, string text, bool primary, EventHandler click) : this(sc, text, primary, click, 40) { }
+
+        public PillButton(float sc, string text, bool primary, EventHandler click, int height) : base(sc)
         {
             this.primary = primary;
             Text = text;
-            Font = Fonts.Strong(13.5f * sc);
+            Font = Fonts.Strong((height < 38 ? 13f : 13.5f) * sc);
             Size s = TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPadding);
-            Size = new Size(s.Width + D(36), D(40));
+            Size = new Size(s.Width + D(height < 38 ? 28 : 36), D(height));
             if (click != null) Click += click;
         }
 
@@ -309,14 +407,14 @@ namespace MouseFence
             Graphics g = Prepare(e);
             Palette p = Theme.P;
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Color fill = primary ? (Hover ? p.OrangeHover : p.Orange) : (Hover ? p.HoverFill : p.Surface);
+            Color fill = !Enabled ? p.HoverFill : Danger ? (Hover ? ControlPaint.Dark(p.Danger, 0.05f) : p.Danger) : primary ? (Hover ? p.OrangeHover : p.Orange) : (Hover ? p.HoverFill : p.Surface);
             using (GraphicsPath path = Icons.Rounded(r, 10 * Sc))
             using (SolidBrush br = new SolidBrush(fill))
             {
                 g.FillPath(br, path);
-                if (!primary) using (Pen pen = new Pen(p.Border, Math.Max(1f, Sc))) g.DrawPath(pen, path);
+                if (!primary && Enabled) using (Pen pen = new Pen(p.Border, Math.Max(1f, Sc))) g.DrawPath(pen, path);
             }
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, primary ? p.OnOrange : p.Text,
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, !Enabled ? p.Faint : Danger ? Color.White : primary ? p.OnOrange : p.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             if (ShowRing) Ring(g, RectangleF.Inflate(r, -1, -1), 10 * Sc);
         }
@@ -585,12 +683,135 @@ namespace MouseFence
 '@,
 @'
 using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace Hemfold
+{
+    internal static class Dialogs
+    {
+        public static bool Confirm(IWin32Window owner, string title, string text, string action, bool danger)
+        {
+            using (Form f = Build(owner, title, text, action, L.T("cancel"), danger))
+            {
+                if (owner == null) { f.StartPosition = FormStartPosition.CenterScreen; f.ShowInTaskbar = true; }
+                return f.ShowDialog(owner) == DialogResult.OK;
+            }
+        }
+
+        public static void Info(IWin32Window owner, string title, string text)
+        {
+            using (Form f = Build(owner, title, text, "OK", null, false))
+            {
+                if (owner == null) { f.StartPosition = FormStartPosition.CenterScreen; f.ShowInTaskbar = true; }
+                f.ShowDialog(owner);
+            }
+        }
+
+        public static Form Build(IWin32Window owner, string title, string text, string action, string cancel, bool danger)
+        {
+            MonitorInfo m = Monitors.AtCursor();
+            float sc = m == null ? 1f : m.Dpi / 96f;
+            Func<float, int> D = delegate(float v) { return (int)Math.Round(v * sc); };
+            Palette p = Theme.P;
+            Form f = new DialogShell();
+            f.Text = "Hemfold";
+            f.BackColor = p.Bg;
+            f.Icon = Icons.MakeIcon(Math.Max(32, D(32)), Mark.Free);
+            int w = D(440), pad = D(26);
+            Label t = Ui.Text(title, Fonts.Head(19f * sc), p.Text, p.Bg);
+            t.Location = new Point(pad, D(24));
+            t.MaximumSize = new Size(w - 2 * pad, 0);
+            f.Controls.Add(t);
+            Label b = Ui.Text(text, Fonts.Body(14f * sc), p.Muted, p.Bg);
+            b.Location = new Point(pad, t.Top + t.PreferredHeight + D(10));
+            b.MaximumSize = new Size(w - 2 * pad, 0);
+            f.Controls.Add(b);
+            int y = b.Top + b.PreferredHeight + D(26);
+            PillButton ok = new PillButton(sc, action, true, delegate { f.DialogResult = DialogResult.OK; f.Close(); });
+            if (danger) ok.Danger = true;
+            ok.Location = new Point(w - pad - ok.Width, y);
+            f.Controls.Add(ok);
+            if (cancel != null)
+            {
+                PillButton no = new PillButton(sc, cancel, false, delegate { f.DialogResult = DialogResult.Cancel; f.Close(); });
+                no.Location = new Point(ok.Left - D(10) - no.Width, y);
+                f.Controls.Add(no);
+            }
+            f.ClientSize = new Size(w, ok.Bottom + D(24));
+            f.StartPosition = owner == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent;
+            f.ActiveControl = ok;
+            return f;
+        }
+    }
+
+    internal class DialogShell : Form
+    {
+        public DialogShell()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            AutoScaleMode = AutoScaleMode.None;
+            ShowInTaskbar = false;
+            KeyPreview = true;
+            DoubleBuffered = true;
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= 0x20000;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Frame.Apply(Handle);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            Native.ReleaseCapture();
+            Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, new IntPtr(Native.HTCAPTION), IntPtr.Zero);
+        }
+    }
+
+    internal static class Frame
+    {
+        public static void Apply(IntPtr hwnd)
+        {
+            try
+            {
+                int round = 2;
+                Native.DwmSetWindowAttribute(hwnd, 33, ref round, 4);
+                Color c = Theme.P.Border;
+                int colorRef = c.R | (c.G << 8) | (c.B << 16);
+                Native.DwmSetWindowAttribute(hwnd, 34, ref colorRef, 4);
+            }
+            catch { }
+        }
+    }
+}
+'@,
+@'
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class MonitorInfo
     {
@@ -774,7 +995,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class HotkeySpec
     {
@@ -926,7 +1147,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal enum Mark { Locked, Free, Off }
 
@@ -1072,9 +1293,537 @@ namespace MouseFence
 }
 '@,
 @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Management;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Hemfold
+{
+    internal static class Install
+    {
+        private static string KeyName { get { return Program.Test ? "Hemfold-Test" : "Hemfold"; } }
+        private static string UninstallKey { get { return @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + KeyName; } }
+
+        public static string LocalDir
+        {
+            get { return Program.Test ? Path.Combine(Program.DataDir, "local") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Hemfold"); }
+        }
+
+        public static string DefaultTarget
+        {
+            get
+            {
+                string env = Environment.GetEnvironmentVariable("HEMFOLD_INSTALL");
+                if (!string.IsNullOrEmpty(env)) return env;
+                return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"), "Hemfold");
+            }
+        }
+
+        private static string FlagPath { get { return Path.Combine(LocalDir, "install.ini"); } }
+        public static string IconPath { get { return Path.Combine(LocalDir, "Hemfold.ico"); } }
+
+        private static string Folder(Environment.SpecialFolder f, string test)
+        {
+            if (!Program.Test) return Environment.GetFolderPath(f);
+            string dir = Path.Combine(Program.DataDir, test);
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        public static string DesktopPath { get { return Path.Combine(Folder(Environment.SpecialFolder.DesktopDirectory, "test-desktop"), "Hemfold.lnk"); } }
+        public static string StartMenuPath { get { return Path.Combine(Folder(Environment.SpecialFolder.Programs, "test-menu"), "Hemfold.lnk"); } }
+
+        public static string InstalledFolder
+        {
+            get
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(UninstallKey))
+                    {
+                        string loc = k == null ? null : k.GetValue("InstallLocation") as string;
+                        if (!string.IsNullOrEmpty(loc) && Directory.Exists(loc)) return loc;
+                    }
+                }
+                catch { }
+                return null;
+            }
+        }
+
+        private static bool Same(string a, string b)
+        {
+            if (a == null || b == null) return false;
+            try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+        public static bool IsInstalledCopy { get { return Same(Program.AppRoot, InstalledFolder); } }
+
+        public static bool NeedsWelcome { get { return !IsInstalledCopy && !File.Exists(FlagPath); } }
+
+        public static void MarkAsked()
+        {
+            try
+            {
+                Directory.CreateDirectory(LocalDir);
+                File.WriteAllText(FlagPath, "asked=" + DateTime.Now.ToString("o") + Environment.NewLine + "script=" + (Program.Script ?? "") + Environment.NewLine);
+            }
+            catch (Exception ex) { Log.Warn("Install flag: " + ex.Message); }
+        }
+
+        public static string CopyTo(string target)
+        {
+            if (Same(target, Program.AppRoot)) return Program.Script;
+            string src = Program.AppRoot;
+            Directory.CreateDirectory(Path.Combine(target, "app"));
+            File.Copy(Path.Combine(src, "Hemfold.cmd"), Path.Combine(target, "Hemfold.cmd"), true);
+            File.Copy(Program.Script, Path.Combine(Path.Combine(target, "app"), "Hemfold.ps1"), true);
+            CopyDir(Path.Combine(src, "assets"), Path.Combine(target, "assets"), true);
+            string settings = Path.Combine(Program.DataDir, "settings.ini");
+            Directory.CreateDirectory(Path.Combine(target, "data"));
+            string dst = Path.Combine(Path.Combine(target, "data"), "settings.ini");
+            if (File.Exists(settings) && !File.Exists(dst)) File.Copy(settings, dst);
+            ClearWebMark(target);
+            Log.Info("Installed to " + target);
+            return Path.Combine(Path.Combine(target, "app"), "Hemfold.ps1");
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool DeleteFileW(string path);
+
+        public static void ClearWebMark(string dir)
+        {
+            try
+            {
+                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) DeleteFileW(f + ":Zone.Identifier");
+            }
+            catch (Exception ex) { Log.Warn("Web mark: " + ex.Message); }
+        }
+
+        private static void CopyDir(string from, string to, bool overwrite)
+        {
+            if (!Directory.Exists(from)) return;
+            Directory.CreateDirectory(to);
+            foreach (string f in Directory.GetFiles(from))
+            {
+                string name = Path.GetFileName(f);
+                if (name.EndsWith(".tmp")) continue;
+                string d = Path.Combine(to, name);
+                if (overwrite || !File.Exists(d)) File.Copy(f, d, true);
+            }
+            foreach (string d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)), overwrite);
+        }
+
+        public static void Register(string target, string script)
+        {
+            try
+            {
+                WriteIcon(IconPath);
+                string ico = Path.Combine(Path.Combine(target, "assets"), "icon.ico");
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(UninstallKey))
+                {
+                    k.SetValue("DisplayName", Program.Test ? "Hemfold (test)" : "Hemfold");
+                    k.SetValue("DisplayVersion", Program.Version);
+                    k.SetValue("Publisher", "NovaFox");
+                    k.SetValue("DisplayIcon", File.Exists(ico) ? ico : IconPath);
+                    k.SetValue("InstallLocation", target);
+                    k.SetValue("UninstallString", "\"" + Program.LauncherExe + "\" " + Program.ArgsFor(script) + " --uninstall");
+                    k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                    k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                    k.SetValue("EstimatedSize", 1024, RegistryValueKind.DWord);
+                }
+                Log.Info("Registered in Apps");
+            }
+            catch (Exception ex) { Log.Warn("Register: " + ex.Message); }
+        }
+
+        public static void Shortcuts(bool desktop, bool startMenu, string script, string root)
+        {
+            if (desktop) Create(DesktopPath, script, root); else Remove(DesktopPath);
+            if (startMenu) Create(StartMenuPath, script, root); else Remove(StartMenuPath);
+        }
+
+        public static void RefreshShortcuts()
+        {
+            if (!IsInstalledCopy) return;
+            try
+            {
+                if (File.Exists(DesktopPath)) Create(DesktopPath, Program.Script, Program.AppRoot);
+                if (File.Exists(StartMenuPath)) Create(StartMenuPath, Program.Script, Program.AppRoot);
+            }
+            catch (Exception ex) { Log.Warn("Shortcut refresh: " + ex.Message); }
+        }
+
+        public static void Launch(string script)
+        {
+            Spawn("\"" + Program.LauncherExe + "\" " + Program.ArgsFor(script) + " --wait", Path.GetDirectoryName(Path.GetDirectoryName(script)));
+            Log.Info("Started installed copy: " + script);
+        }
+
+        private static void Spawn(string commandLine, string dir)
+        {
+            try
+            {
+                using (ManagementClass mc = new ManagementClass("Win32_Process"))
+                {
+                    object[] a = { commandLine, dir, null, null };
+                    mc.InvokeMethod("Create", a);
+                    return;
+                }
+            }
+            catch (Exception ex) { Log.Warn("WMI start: " + ex.Message); }
+            ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c start \"\" " + commandLine);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = dir;
+            Process.Start(psi);
+        }
+
+        public static void Uninstall()
+        {
+            string folder = InstalledFolder;
+            try { Remove(DesktopPath); } catch (Exception ex) { Log.Warn(ex.Message); }
+            try { Remove(StartMenuPath); } catch (Exception ex) { Log.Warn(ex.Message); }
+            Startup.Remove();
+            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch (Exception ex) { Log.Warn(ex.Message); }
+            Log.Info("Uninstalled" + (folder != null ? " from " + folder : ""));
+            List<string> targets = new List<string>();
+            if (folder != null) targets.Add(folder);
+            targets.Add(LocalDir);
+            StringBuilder list = new StringBuilder();
+            foreach (string t in targets) list.Append(list.Length > 0 ? "," : "").Append("'").Append(t.Replace("'", "''")).Append("'");
+            string cmd = "$p = " + Process.GetCurrentProcess().Id + "; try { Wait-Process -Id $p -Timeout 60 -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 800; " +
+                         "foreach ($f in @(" + list + ")) { for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $f); $i++) { Remove-Item -LiteralPath $f -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 } }";
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd));
+            Spawn("\"" + Program.LauncherExe + "\" --headless \"" + Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe") +
+                  "\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + encoded, Path.GetTempPath());
+        }
+
+        private static void Remove(string lnk)
+        {
+            if (!File.Exists(lnk)) return;
+            File.Delete(lnk);
+            Log.Info("Shortcut removed: " + lnk);
+        }
+
+        private static void Create(string lnk, string script, string root)
+        {
+            Directory.CreateDirectory(LocalDir);
+            WriteIcon(IconPath);
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            object shell = Activator.CreateInstance(t);
+            try
+            {
+                object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+                Type st = sc.GetType();
+                st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { Program.LauncherExe });
+                st.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { Program.ArgsFor(script) });
+                st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { root });
+                st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "Hemfold" });
+                st.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, sc, new object[] { 7 });
+                st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { IconPath + ",0" });
+                st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+                Marshal.FinalReleaseComObject(sc);
+            }
+            finally { Marshal.FinalReleaseComObject(shell); }
+            Log.Info("Shortcut created: " + lnk);
+        }
+
+        public static void WriteIcon(string path)
+        {
+            int[] sizes = { 16, 20, 24, 32, 48, 64, 256 };
+            List<byte[]> images = new List<byte[]>();
+            foreach (int s in sizes)
+                using (Bitmap b = Icons.App(s, Mark.Free))
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    b.Save(ms, ImageFormat.Png);
+                    images.Add(ms.ToArray());
+                }
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            using (BinaryWriter w = new BinaryWriter(File.Create(path)))
+            {
+                w.Write((short)0);
+                w.Write((short)1);
+                w.Write((short)sizes.Length);
+                int offset = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    byte dim = (byte)(sizes[i] >= 256 ? 0 : sizes[i]);
+                    w.Write(dim);
+                    w.Write(dim);
+                    w.Write((short)0);
+                    w.Write((short)1);
+                    w.Write((short)32);
+                    w.Write(images[i].Length);
+                    w.Write(offset);
+                    offset += images[i].Length;
+                }
+                foreach (byte[] img in images) w.Write(img);
+            }
+        }
+
+        public static void WriteAssets(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            using (Bitmap b = Icons.App(256, Mark.Free)) b.Save(Path.Combine(dir, "logo.png"), ImageFormat.Png);
+            WriteIcon(Path.Combine(dir, "icon.ico"));
+        }
+    }
+
+    internal sealed class WelcomeForm : DialogShell
+    {
+        private readonly Settings cfg;
+        private readonly float sc;
+        private OptionRow installRow, hereRow;
+        private Label pathLabel;
+        private PillButton change, go;
+        private Toggle desktop, startMenu, startup;
+        private string target = Install.DefaultTarget;
+        private bool install = true;
+        public string InstalledScript;
+
+        public static DialogResult Ask(Settings cfg, out string installed)
+        {
+            using (WelcomeForm f = new WelcomeForm(cfg))
+            {
+                f.StartPosition = FormStartPosition.CenterScreen;
+                f.ShowInTaskbar = true;
+                DialogResult r = f.ShowDialog();
+                installed = f.InstalledScript;
+                return r;
+            }
+        }
+
+        public WelcomeForm(Settings cfg)
+        {
+            this.cfg = cfg;
+            MonitorInfo m = Monitors.AtCursor();
+            sc = m == null ? 1f : m.Dpi / 96f;
+            Text = "Hemfold";
+            Icon = Icons.MakeIcon(Math.Max(32, D(32)), Mark.Free);
+            BackColor = Theme.P.Bg;
+            Build();
+        }
+
+        private int D(float v) { return (int)Math.Round(v * sc); }
+
+        private void Build()
+        {
+            Palette p = Theme.P;
+            int w = D(560), pad = D(28), cw = w - 2 * pad;
+            ImageBox logo = new ImageBox(sc, Icons.App(D(60), Mark.Free));
+            logo.Location = new Point(pad, D(28));
+            Controls.Add(logo);
+            CloseButton close = new CloseButton(sc);
+            close.Location = new Point(w - D(15) - close.Width, D(15));
+            close.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            Controls.Add(close);
+            Label title = Ui.Text(L.T("wTitle"), Fonts.Head(22f * sc), p.Text, p.Bg);
+            Label sub = Ui.Text(L.T("wSub"), Fonts.Body(14f * sc), p.Muted, p.Bg);
+            int tx = logo.Right + D(18);
+            int block = title.PreferredHeight + D(2) + sub.PreferredHeight;
+            title.Location = new Point(tx, logo.Top + (logo.Height - block) / 2);
+            sub.Location = new Point(tx + D(1), title.Top + title.PreferredHeight + D(2));
+            Controls.Add(title);
+            Controls.Add(sub);
+
+            installRow = new OptionRow(sc, L.T("wInstall"), L.T("wInstallText"), true);
+            installRow.Bounds = new Rectangle(pad, logo.Bottom + D(26), cw, D(122));
+            installRow.Click += delegate { Pick(true); };
+            Controls.Add(installRow);
+            pathLabel = Ui.Text(target, Fonts.Body(12.5f * sc), p.Text, p.Surface);
+            pathLabel.AutoSize = false;
+            pathLabel.AutoEllipsis = true;
+            change = new PillButton(sc, L.T("change"), false, delegate { ChangeTarget(); }, 34);
+            change.Location = new Point(cw - D(16) - change.Width, D(74));
+            pathLabel.Bounds = new Rectangle(D(50), change.Top + (change.Height - D(20)) / 2, change.Left - D(62), D(20));
+            pathLabel.Click += delegate { Pick(true); };
+            installRow.Controls.Add(pathLabel);
+            installRow.Controls.Add(change);
+
+            hereRow = new OptionRow(sc, L.T("wHere"), L.T("wHereText"), false);
+            hereRow.Bounds = new Rectangle(pad, installRow.Bottom + D(10), cw, D(74));
+            hereRow.Click += delegate { Pick(false); };
+            Controls.Add(hereRow);
+
+            Card card = new Card(sc);
+            int row = D(54);
+            card.Bounds = new Rectangle(pad, hereRow.Bottom + D(18), cw, row * 3);
+            desktop = new Toggle(sc, true);
+            startMenu = new Toggle(sc, true);
+            startup = new Toggle(sc, cfg.StartWithWindows);
+            string[] keys = { "wDesktop", "wStartMenu", "startup" };
+            Toggle[] toggles = { desktop, startMenu, startup };
+            for (int i = 0; i < 3; i++)
+            {
+                if (i > 0) card.Dividers.Add(row * i);
+                Label t = Ui.Text(L.T(keys[i]), Fonts.Strong(14f * sc), p.Text, p.Surface);
+                t.Location = new Point(D(20), row * i + (row - t.PreferredHeight) / 2);
+                toggles[i].Location = new Point(cw - D(20) - toggles[i].Width, row * i + (row - toggles[i].Height) / 2);
+                card.Controls.Add(t);
+                card.Controls.Add(toggles[i]);
+            }
+            Controls.Add(card);
+
+            go = new PillButton(sc, L.T("wContinue"), true, delegate { Confirm(); }, 44);
+            go.Location = new Point(pad + cw - go.Width, card.Bottom + D(24));
+            Controls.Add(go);
+            Label version = Ui.Text(L.F("versionLabel", Program.Version), Fonts.Body(13f * sc), p.Muted, p.Bg);
+            version.Location = new Point(pad + D(2), go.Top + (go.Height - version.PreferredHeight) / 2);
+            Controls.Add(version);
+            ClientSize = new Size(w, go.Bottom + D(26));
+            ActiveControl = go;
+        }
+
+        private void Pick(bool inst)
+        {
+            install = inst;
+            installRow.Selected = inst;
+            hereRow.Selected = !inst;
+            installRow.Sync();
+            hereRow.Sync();
+            change.Enabled = inst;
+            change.Invalidate();
+            pathLabel.ForeColor = inst ? Theme.P.Text : Theme.P.Faint;
+            string text = L.T(inst ? "wContinue" : "wStart");
+            if (go.Text != text)
+            {
+                int right = go.Right;
+                Control parent = go.Parent;
+                PillButton n = new PillButton(sc, text, true, delegate { Confirm(); }, 44);
+                n.Location = new Point(right - n.Width, go.Top);
+                parent.Controls.Remove(go);
+                go.Dispose();
+                go = n;
+                parent.Controls.Add(go);
+                ActiveControl = go;
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Pick(true);
+            Activate();
+        }
+
+        private void ChangeTarget()
+        {
+            using (FolderBrowserDialog d = new FolderBrowserDialog())
+            {
+                d.Description = L.T("pickInstall");
+                d.SelectedPath = Directory.Exists(Path.GetDirectoryName(target)) ? Path.GetDirectoryName(target) : "";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                target = Path.GetFileName(d.SelectedPath).Equals("Hemfold", StringComparison.OrdinalIgnoreCase) ? d.SelectedPath : Path.Combine(d.SelectedPath, "Hemfold");
+                pathLabel.Text = target;
+                Pick(true);
+            }
+        }
+
+        private void Confirm()
+        {
+            try
+            {
+                cfg.StartWithWindows = startup.Checked;
+                cfg.Save();
+                if (install)
+                {
+                    string script = Install.CopyTo(target);
+                    Install.Register(target, script);
+                    Install.Shortcuts(desktop.Checked, startMenu.Checked, script, target);
+                    InstalledScript = Same(script, Program.Script) ? null : script;
+                }
+                else Install.Shortcuts(desktop.Checked, startMenu.Checked, Program.Script, Program.AppRoot);
+                Install.MarkAsked();
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Install: " + ex);
+                Dialogs.Info(this, L.T("installTitle"), L.F("wError", ex.Message));
+            }
+        }
+
+        private static bool Same(string a, string b)
+        {
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+    }
+
+    internal sealed class OptionRow : Painted
+    {
+        private readonly string title, text;
+        public bool Selected;
+
+        public OptionRow(float sc, string title, string text, bool selected) : base(sc)
+        {
+            this.title = title;
+            this.text = text;
+            Selected = selected;
+            SetStyle(ControlStyles.Selectable, false);
+            Sync();
+        }
+
+        public Color Fill { get { Palette p = Theme.P; return Selected ? p.OrangeSoft : (Hover ? p.HoverFill : p.Surface); } }
+
+        public void Sync()
+        {
+            Color f = Fill;
+            BackColor = f;
+            foreach (Control c in Controls) if (c is Label) c.BackColor = f;
+            Invalidate(true);
+        }
+
+        protected override void OnControlAdded(ControlEventArgs e)
+        {
+            base.OnControlAdded(e);
+            e.Control.MouseEnter += delegate { Sync(); };
+            e.Control.MouseLeave += delegate { Sync(); };
+            if (e.Control is Label) e.Control.BackColor = Fill;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Sync(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hover = IsHandleCreated && ClientRectangle.Contains(PointToClient(Cursor.Position)); Sync(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = Prepare(e);
+            Palette p = Theme.P;
+            RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (System.Drawing.Drawing2D.GraphicsPath path = Icons.Rounded(r, 14 * Sc))
+            using (SolidBrush br = new SolidBrush(Fill))
+            using (Pen pen = new Pen(Selected ? p.Orange : p.Border, Selected ? 1.6f * Sc : Math.Max(1f, Sc)))
+            {
+                g.FillPath(br, path);
+                g.DrawPath(pen, path);
+            }
+            RectangleF dot = new RectangleF(D(18), D(17), D(20), D(20));
+            using (Pen pen = new Pen(Selected ? p.Orange : p.Faint, 1.8f * Sc)) g.DrawEllipse(pen, dot);
+            if (Selected) using (SolidBrush br = new SolidBrush(p.Orange)) g.FillEllipse(br, RectangleF.Inflate(dot, -D(5), -D(5)));
+            TextRenderer.DrawText(g, title, Fonts.Strong(15f * Sc), new Rectangle(D(50), D(14), Width - D(64), D(24)), p.Text,
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, text, Fonts.Body(13f * Sc), new Rectangle(D(50), D(40), Width - D(64), D(22)), p.Muted,
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+}
+'@,
+@'
 using System.Collections.Generic;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal static class L
     {
@@ -1087,7 +1836,7 @@ namespace MouseFence
             { "tabAbout", new[] { "About", "À propos" } },
             { "statusFree", new[] { "The mouse is free", "La souris est libre" } },
             { "statusLocked", new[] { "Locked to screen {0}", "Verrouillée sur l'écran {0}" } },
-            { "statusOff", new[] { "MouseFence is off", "MouseFence est désactivé" } },
+            { "statusOff", new[] { "Hemfold is off", "Hemfold est désactivé" } },
             { "hintFree", new[] { "Press {0} to keep it on this screen.", "Appuyez sur {0} pour la garder sur cet écran." } },
             { "hintLocked", new[] { "Press {0} again to free it.", "Appuyez de nouveau sur {0} pour la libérer." } },
             { "hintLockedTray", new[] { "Use the tray icon to free it.", "Libérez-la depuis l'icône de la barre des tâches." } },
@@ -1110,7 +1859,7 @@ namespace MouseFence
             { "dark", new[] { "Dark", "Sombre" } },
             { "startup", new[] { "Start with Windows", "Démarrer avec Windows" } },
             { "message", new[] { "Show a message on screen", "Afficher un message à l'écran" } },
-            { "logs", new[] { "Open logs folder", "Ouvrir le dossier des logs" } },
+            { "logs", new[] { "Logs folder", "Dossier des logs" } },
             { "version", new[] { "Version {0}", "Version {0}" } },
             { "about", new[] { "Keeps your mouse on one screen until you free it.", "Garde la souris sur un seul écran jusqu'à ce que vous la libériez." } },
             { "createdBy", new[] { "Created by NovaFox", "Créé par NovaFox" } },
@@ -1119,11 +1868,34 @@ namespace MouseFence
             { "menuLock", new[] { "Lock to this screen", "Verrouiller sur cet écran" } },
             { "menuUnlock", new[] { "Free the mouse", "Libérer la souris" } },
             { "menuActive", new[] { "Active", "Actif" } },
-            { "menuOpen", new[] { "Open MouseFence", "Ouvrir MouseFence" } },
+            { "menuOpen", new[] { "Open Hemfold", "Ouvrir Hemfold" } },
             { "menuQuit", new[] { "Quit", "Quitter" } },
             { "balloonTaken", new[] { "{0} is already used by another program. Choose another shortcut.", "{0} est déjà pris par un autre programme. Choisissez un autre raccourci." } },
+            { "cancel", new[] { "Cancel", "Annuler" } },
+            { "change", new[] { "Change", "Changer" } },
+            { "open", new[] { "Open", "Ouvrir" } },
+            { "installTitle", new[] { "Install on this PC", "Installer sur ce PC" } },
+            { "installHint", new[] { "Runs from this folder for now", "Lancé depuis ce dossier pour l'instant" } },
+            { "install", new[] { "Install", "Installer" } },
+            { "uninstallTitle", new[] { "Uninstall Hemfold", "Désinstaller Hemfold" } },
+            { "uninstallHint", new[] { "Removes the app and its shortcuts", "Retire l'appli et ses raccourcis" } },
+            { "uninstall", new[] { "Uninstall", "Désinstaller" } },
+            { "uninstallAsk", new[] { "Remove Hemfold and its settings from this PC?", "Retirer Hemfold et ses réglages de ce PC ?" } },
+            { "uninstallDone", new[] { "Hemfold was removed from this PC.", "Hemfold a été retiré de ce PC." } },
+            { "versionLabel", new[] { "Version {0}", "Version {0}" } },
+            { "wTitle", new[] { "Welcome to Hemfold", "Bienvenue dans Hemfold" } },
+            { "wSub", new[] { "Keep your mouse on one screen.", "Gardez la souris sur un seul écran." } },
+            { "wInstall", new[] { "Install on this PC", "Installer sur ce PC" } },
+            { "wInstallText", new[] { "Recommended. Adds Hemfold to the Start menu and to Apps.", "Recommandé. Ajoute Hemfold au menu Démarrer et aux Applications." } },
+            { "wHere", new[] { "Run from this folder", "Lancer depuis ce dossier" } },
+            { "wHereText", new[] { "Nothing is copied. You can install later in Settings.", "Rien n'est copié. Vous pourrez installer plus tard dans les paramètres." } },
+            { "wDesktop", new[] { "Shortcut on the desktop", "Raccourci sur le bureau" } },
+            { "wStartMenu", new[] { "Shortcut in the Start menu", "Raccourci dans le menu Démarrer" } },
+            { "wContinue", new[] { "Install and start", "Installer et démarrer" } },
+            { "wStart", new[] { "Start Hemfold", "Démarrer Hemfold" } },
+            { "wError", new[] { "Hemfold could not be installed: {0}", "Hemfold n'a pas pu être installé : {0}" } },
+            { "pickInstall", new[] { "Where should Hemfold be installed?", "Où installer Hemfold ?" } },
         };
-
         public static string T(string key)
         {
             string[] v;
@@ -1146,11 +1918,11 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class MainForm : Form
     {
-        private const int W = 520, H = 400, HeaderH = 64;
+        private const int W = 520, H = 476, HeaderH = 64;
         private readonly TrayApp app;
         private float sc;
         private int tab;
@@ -1174,7 +1946,7 @@ namespace MouseFence
             DoubleBuffered = true;
             KeyPreview = true;
             ShowInTaskbar = true;
-            Text = "MouseFence";
+            Text = "Hemfold";
             Icon = Icons.MakeIcon(Math.Max(32, D(32)), Mark.Free);
             Size = new Size(D(W), D(H));
             if (m != null) Location = new Point(m.Work.Left + (m.Work.Width - Width) / 2, m.Work.Top + (m.Work.Height - Height) / 2);
@@ -1271,7 +2043,7 @@ namespace MouseFence
             header.MouseDown += Drag;
 
             Font hf = Fonts.Head(18f * sc);
-            int x = D(60) + TextRenderer.MeasureText("MouseFence", hf, Size.Empty, TextFormatFlags.NoPadding).Width + D(12);
+            int x = D(60) + TextRenderer.MeasureText("Hemfold", hf, Size.Empty, TextFormatFlags.NoPadding).Width + D(12);
             string[] names = { L.T("tabHome"), L.T("tabSettings"), L.T("tabAbout") };
             for (int i = 0; i < names.Length; i++)
             {
@@ -1311,7 +2083,7 @@ namespace MouseFence
             Icons.Smooth(g);
             g.DrawImage(logo, D(20), (header.Height - logo.Height) / 2);
             Font hf = Fonts.Head(18f * sc);
-            TextRenderer.DrawText(g, "MouseFence", hf, new Rectangle(D(60), 0, D(200), header.Height), p.Text,
+            TextRenderer.DrawText(g, "Hemfold", hf, new Rectangle(D(60), 0, D(200), header.Height), p.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             using (Pen pen = new Pen(p.Border, Math.Max(1f, (float)Math.Floor(sc))))
                 g.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
@@ -1336,10 +2108,11 @@ namespace MouseFence
                 t.Location = new Point(D(20), top + (height - t.PreferredHeight) / 2);
                 return null;
             }
-            t.Location = new Point(D(20), top + D(14));
             Label h = Ui.Text(hint, Fonts.Body(13f * sc), p.Muted, p.Surface);
-            h.Location = new Point(D(20), top + D(38));
             h.MaximumSize = new Size(control.Left - D(36), 0);
+            int block = t.PreferredHeight + D(5) + h.PreferredHeight;
+            t.Location = new Point(D(20), top + (height - block) / 2);
+            h.Location = new Point(D(20), t.Top + t.PreferredHeight + D(5));
             card.Controls.Add(h);
             return h;
         }
@@ -1350,7 +2123,7 @@ namespace MouseFence
             int pad = D(24), cw = content.Width - 2 * pad;
 
             Card status = new Card(sc);
-            status.Bounds = new Rectangle(pad, pad, cw, D(116));
+            status.Bounds = new Rectangle(pad, pad, cw, D(136));
             glyph = new StatusGlyph(sc);
             glyph.Location = new Point(D(22), (status.Height - glyph.Height) / 2);
             statusTitle = Ui.Text("", Fonts.Head(18.5f * sc), p.Text, p.Surface);
@@ -1364,21 +2137,21 @@ namespace MouseFence
             content.Controls.Add(status);
 
             Card opts = new Card(sc);
-            opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(140));
-            opts.Dividers.Add(D(70));
+            opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(168));
+            opts.Dividers.Add(D(84));
             activeToggle = new Toggle(sc, app.Cfg.Enabled);
             activeToggle.Changed += delegate { app.SetEnabled(activeToggle.Checked); };
-            AddRow(opts, 0, D(70), L.T("active"), L.T("activeHint"), activeToggle);
+            AddRow(opts, 0, D(84), L.T("active"), L.T("activeHint"), activeToggle);
             keyBox = new KeyBox(sc, app.Cfg.Hotkey);
             keyBox.Recording += app.SuspendHotkey;
             keyBox.Changed += delegate { app.SetHotkey(keyBox.Value); };
-            keyHint = AddRow(opts, D(70), D(70), L.T("shortcut"), L.T("shortcutHint"), keyBox);
+            keyHint = AddRow(opts, D(84), D(84), L.T("shortcut"), L.T("shortcutHint"), keyBox);
             content.Controls.Add(opts);
         }
 
         private void BuildSettings()
         {
-            int pad = D(24), cw = content.Width - 2 * pad, row = D(58);
+            int pad = D(24), cw = content.Width - 2 * pad, row = D(54), tall = D(68);
             Card card = new Card(sc);
             card.Bounds = new Rectangle(pad, pad, cw, row * 4);
             for (int i = 1; i < 4; i++) card.Dividers.Add(row * i);
@@ -1401,9 +2174,48 @@ namespace MouseFence
             AddRow(card, row * 3, row, L.T("message"), null, message);
             content.Controls.Add(card);
 
-            PillButton logs = new PillButton(sc, L.T("logs"), false, delegate { OpenLogs(); });
-            logs.Location = new Point(pad, card.Bottom + D(16));
-            content.Controls.Add(logs);
+            Card more = new Card(sc);
+            more.Bounds = new Rectangle(pad, card.Bottom + D(14), cw, tall * 2);
+            more.Dividers.Add(tall);
+            AddRow(more, 0, tall, L.T("logs"), null, new PillButton(sc, L.T("open"), false, delegate { OpenLogs(); }, 34));
+            if (Install.IsInstalledCopy)
+            {
+                PillButton un = new PillButton(sc, L.T("uninstall"), false, delegate { Uninstall(); }, 34);
+                AddRow(more, tall, tall, L.T("uninstallTitle"), L.T("uninstallHint"), un);
+            }
+            else
+            {
+                PillButton inst = new PillButton(sc, L.T("install"), true, delegate { InstallNow(); }, 34);
+                AddRow(more, tall, tall, L.T("installTitle"), L.T("installHint"), inst);
+            }
+            content.Controls.Add(more);
+        }
+
+        private void Uninstall()
+        {
+            if (!Dialogs.Confirm(this, L.T("uninstallTitle"), L.T("uninstallAsk"), L.T("uninstall"), true)) return;
+            Install.Uninstall();
+            Dialogs.Info(this, L.T("uninstallTitle"), L.T("uninstallDone"));
+            app.ExitApp();
+        }
+
+        private void InstallNow()
+        {
+            string installed;
+            DialogResult r;
+            using (WelcomeForm w = new WelcomeForm(app.Cfg))
+            {
+                w.StartPosition = FormStartPosition.CenterParent;
+                r = w.ShowDialog(this);
+                installed = w.InstalledScript;
+            }
+            if (r != DialogResult.OK) return;
+            if (installed != null)
+            {
+                Install.Launch(installed);
+                app.ExitApp();
+            }
+            else Rebuild();
         }
 
         private void BuildAbout()
@@ -1413,11 +2225,11 @@ namespace MouseFence
             ImageBox icon = new ImageBox(sc, Icons.App(D(80), Mark.Free));
             icon.Location = new Point((width - icon.Width) / 2, D(28));
             content.Controls.Add(icon);
-            Label name = Ui.Centered("MouseFence", Fonts.Head(24f * sc), p.Text, p.Bg, width, icon.Bottom + D(14));
+            Label name = Ui.Centered("Hemfold", Fonts.Head(24f * sc), p.Text, p.Bg, width, icon.Bottom + D(14));
             content.Controls.Add(name);
-            Label version = Ui.Centered(L.F("version", Program.Version), Fonts.Body(13.5f * sc), p.Muted, p.Bg, width, name.Bottom + D(2));
+            Label version = Ui.Centered(L.F("versionLabel", Program.Version), Fonts.Body(13.5f * sc), p.Muted, p.Bg, width, name.Bottom + D(2));
             content.Controls.Add(version);
-            int inner = width - D(96);
+            int inner = width - D(40);
             Label about = Ui.Centered(L.T("about"), Fonts.Body(15f * sc), p.Text, p.Bg, inner, version.Bottom + D(18));
             about.Left = (width - inner) / 2;
             content.Controls.Add(about);
@@ -1472,7 +2284,7 @@ namespace MouseFence
 using System;
 using System.Runtime.InteropServices;
 
-namespace MouseFence
+namespace Hemfold
 {
     [StructLayout(LayoutKind.Sequential)]
     internal struct RECT
@@ -1547,7 +2359,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Windows.Forms;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class Osd : Form
     {
@@ -1712,6 +2524,7 @@ namespace MouseFence
 @'
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -1720,66 +2533,115 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("MouseFence")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyTitle("Hemfold")]
+[assembly: AssemblyVersion("2.0.0.0")]
 
-namespace MouseFence
+namespace Hemfold
 {
     public static class Program
     {
-        private const string Id = "Local\\MouseFence-3b7d9a41";
+        private const string Id = "Local\\Hemfold-3b7d9a41";
         internal static string Script;
         internal static string Root;
+        internal static string AppDir;
+        internal static Form Splash;
+        internal static readonly bool Test = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HEMFOLD_HOME"));
 
         public static string Version
         {
             get { Version v = typeof(Program).Assembly.GetName().Version; return v.Major + "." + v.Minor + "." + v.Build; }
         }
 
+        internal static string AppRoot { get { return Path.GetDirectoryName(AppDir); } }
         internal static string DataDir { get { return Path.Combine(Root, "data"); } }
         internal static string LogsDir { get { return Path.Combine(Root, "logs"); } }
+        internal static string AssetsDir { get { return Path.Combine(AppRoot, "assets"); } }
+        internal static string LauncherExe { get { return Path.Combine(Environment.SystemDirectory, "conhost.exe"); } }
 
-        internal static string LaunchCommand
+        internal static string ArgsFor(string script)
         {
-            get
-            {
-                string sys = Environment.SystemDirectory;
-                return "\"" + Path.Combine(sys, "conhost.exe") + "\" --headless \"" + Path.Combine(sys, @"WindowsPowerShell\v1.0\powershell.exe") +
-                       "\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + Script + "\"";
-            }
+            return "--headless \"" + Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe") +
+                   "\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"";
         }
 
-        public static int RunFromScript(string scriptPath, string[] args)
+        internal static string LaunchCommand { get { return "\"" + LauncherExe + "\" " + ArgsFor(Script); } }
+
+        public static int RunFromScript(string scriptPath, string[] args, object splash)
         {
             Script = scriptPath;
-            string home = Environment.GetEnvironmentVariable("MOUSEFENCE_HOME");
-            Root = string.IsNullOrEmpty(home) ? Path.GetDirectoryName(Path.GetDirectoryName(scriptPath)) : home;
+            AppDir = Path.GetDirectoryName(scriptPath);
+            Splash = splash as Form;
+            string home = Environment.GetEnvironmentVariable("HEMFOLD_HOME");
+            Root = string.IsNullOrEmpty(home) ? AppRoot : home;
             try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
 
             List<string> a = new List<string>(args ?? new string[0]);
             if (a.Contains("--exit")) { Signal(Id + "-exit"); return 0; }
             int render = a.IndexOf("--render-ui");
             if (render >= 0 && render + 1 < a.Count) { DevRender.Run(a[render + 1]); return 0; }
+            int assets = a.IndexOf("--write-assets");
+            if (assets >= 0 && assets + 1 < a.Count) { Install.WriteAssets(a[assets + 1]); return 0; }
+            if (a.Contains("--selftest")) return DevRender.InstallTest();
             bool autostart = a.Contains("--autostart");
+
+            try { Application.EnableVisualStyles(); } catch { }
+            try { Application.SetCompatibleTextRenderingDefault(false); } catch { }
+            try { Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); } catch { }
+            Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.Error("Unhandled: " + e.Exception); };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
+            {
+                Log.Error("Fatal: " + e.ExceptionObject);
+                Native.ReleaseClip(IntPtr.Zero);
+            };
+
+            if (a.Contains("--uninstall"))
+            {
+                CloseSplash();
+                Settings cfg = Settings.Load();
+                L.Lang = cfg.Language;
+                Theme.Apply(cfg.Theme);
+                if (!Dialogs.Confirm(null, L.T("uninstallTitle"), L.T("uninstallAsk"), L.T("uninstall"), true)) return 0;
+                Signal(Id + "-exit");
+                WaitGone(8000);
+                Install.Uninstall();
+                Dialogs.Info(null, L.T("uninstallTitle"), L.T("uninstallDone"));
+                return 0;
+            }
+
+            if (a.Contains("--wait")) WaitGone(10000);
+
+            if (!autostart && IsRunning())
+            {
+                CloseSplash();
+                Signal(Id + "-show");
+                return 0;
+            }
+
+            if (!autostart && Install.NeedsWelcome)
+            {
+                Settings cfg = Settings.Load();
+                L.Lang = cfg.Language;
+                Theme.Apply(cfg.Theme);
+                CloseSplash();
+                string installed;
+                DialogResult r = WelcomeForm.Ask(cfg, out installed);
+                if (r != DialogResult.OK) return 0;
+                if (installed != null)
+                {
+                    Install.Launch(installed);
+                    return 0;
+                }
+            }
 
             bool created;
             using (Mutex mutex = new Mutex(true, Id, out created))
             {
                 if (!created)
                 {
+                    CloseSplash();
                     if (!autostart) Signal(Id + "-show");
                     return 0;
                 }
-                try { Application.EnableVisualStyles(); } catch { }
-                try { Application.SetCompatibleTextRenderingDefault(false); } catch { }
-                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-                Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.Error("Unhandled: " + e.Exception); };
-                AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
-                {
-                    Log.Error("Fatal: " + e.ExceptionObject);
-                    Native.ReleaseClip(IntPtr.Zero);
-                };
-
                 using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, Id + "-show"))
                 using (EventWaitHandle exit = new EventWaitHandle(false, EventResetMode.AutoReset, Id + "-exit"))
                 {
@@ -1800,6 +2662,7 @@ namespace MouseFence
                     });
                     watcher.IsBackground = true;
                     watcher.Start();
+                    CloseSplash();
                     try { Application.Run(app); }
                     finally { app.Shutdown(); }
                 }
@@ -1807,7 +2670,27 @@ namespace MouseFence
             return 0;
         }
 
-        private static void Signal(string name)
+        internal static void CloseSplash()
+        {
+            Form s = Splash;
+            Splash = null;
+            if (s == null) return;
+            try { s.Close(); s.Dispose(); } catch { }
+        }
+
+        internal static bool IsRunning()
+        {
+            try { using (Mutex.OpenExisting(Id)) return true; }
+            catch { return false; }
+        }
+
+        private static void WaitGone(int ms)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (IsRunning() && sw.ElapsedMilliseconds < ms) Thread.Sleep(150);
+        }
+
+        internal static void Signal(string name)
         {
             try { Native.AllowSetForegroundWindow(-1); } catch { }
             try
@@ -1821,7 +2704,7 @@ namespace MouseFence
     internal static class Startup
     {
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string Name = "MouseFence";
+        private static string Name { get { return Program.Test ? "Hemfold-Test" : "Hemfold"; } }
 
         public static void Set(bool on)
         {
@@ -1831,6 +2714,7 @@ namespace MouseFence
                 {
                     if (on) k.SetValue(Name, Program.LaunchCommand + " --autostart");
                     else if (k.GetValue(Name) != null) k.DeleteValue(Name, false);
+                    if (!Program.Test && k.GetValue("MouseFence") != null) k.DeleteValue("MouseFence", false);
                 }
                 Log.Info(on ? "Start with Windows on" : "Start with Windows off");
             }
@@ -1849,10 +2733,37 @@ namespace MouseFence
             }
             catch { return false; }
         }
+
+        public static void Remove()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
+                    if (k.GetValue(Name) != null) k.DeleteValue(Name, false);
+            }
+            catch { }
+        }
     }
 
     internal static class DevRender
     {
+        public static int InstallTest()
+        {
+            if (!Program.Test || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HEMFOLD_INSTALL"))) { Console.WriteLine("Needs HEMFOLD_HOME and HEMFOLD_INSTALL"); return 1; }
+            string target = Install.DefaultTarget;
+            string script = Install.CopyTo(target);
+            Install.Register(target, script);
+            Install.Shortcuts(true, true, script, target);
+            Startup.Set(true);
+            Console.WriteLine("Script: " + script + " exists " + File.Exists(script));
+            Console.WriteLine("Cmd: " + File.Exists(Path.Combine(target, "Hemfold.cmd")) + " assets: " + Directory.Exists(Path.Combine(target, "assets")) + " settings: " + File.Exists(Path.Combine(Path.Combine(target, "data"), "settings.ini")));
+            Console.WriteLine("Registered: " + Install.InstalledFolder);
+            Console.WriteLine("Desktop: " + File.Exists(Install.DesktopPath) + " Menu: " + File.Exists(Install.StartMenuPath) + " Startup: " + Startup.IsSet());
+            Install.Uninstall();
+            Console.WriteLine("After uninstall registered: " + (Install.InstalledFolder ?? "none") + " Desktop: " + File.Exists(Install.DesktopPath) + " Menu: " + File.Exists(Install.StartMenuPath) + " Startup: " + Startup.IsSet());
+            return 0;
+        }
+
         public static void Run(string dir)
         {
             Directory.CreateDirectory(dir);
@@ -1868,6 +2779,8 @@ namespace MouseFence
                 {
                     L.Lang = lang;
                     for (int t = 0; t < tabs.Length; t++) Shot(app, t, Path.Combine(dir, theme + "-" + lang + "-" + tabs[t] + ".png"));
+                    using (WelcomeForm w = new WelcomeForm(app.Cfg)) Snap(w, Path.Combine(dir, theme + "-" + lang + "-welcome.png"));
+                    using (Form d = Dialogs.Build(null, L.T("uninstallTitle"), L.T("uninstallAsk"), L.T("uninstall"), L.T("cancel"), true)) Snap(d, Path.Combine(dir, theme + "-" + lang + "-uninstall.png"));
                 }
                 L.Lang = "en";
                 app.Fence.Pretend(Monitors.AtCursor());
@@ -1900,18 +2813,21 @@ namespace MouseFence
 
         private static void Shot(TrayApp app, int tab, string path)
         {
-            using (MainForm f = new MainForm(app, tab))
+            using (MainForm f = new MainForm(app, tab)) Snap(f, path);
+        }
+
+        private static void Snap(Form f, string path)
+        {
+            f.StartPosition = FormStartPosition.Manual;
+            f.Location = new Point(-30000, -30000);
+            f.Show();
+            Application.DoEvents();
+            using (Bitmap b = new Bitmap(f.Width, f.Height))
             {
-                f.Location = new Point(-30000, -30000);
-                f.Show();
-                Application.DoEvents();
-                using (Bitmap b = new Bitmap(f.Width, f.Height))
-                {
-                    f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height));
-                    b.Save(path, ImageFormat.Png);
-                }
-                f.Close();
+                f.DrawToBitmap(b, new Rectangle(0, 0, f.Width, f.Height));
+                b.Save(path, ImageFormat.Png);
             }
+            f.Close();
         }
     }
 }
@@ -1923,7 +2839,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class Settings
     {
@@ -2006,11 +2922,11 @@ namespace MouseFence
                 lock (gate)
                 {
                     Directory.CreateDirectory(Program.LogsDir);
-                    string path = Path.Combine(Program.LogsDir, "MouseFence.log");
+                    string path = Path.Combine(Program.LogsDir, "Hemfold.log");
                     FileInfo fi = new FileInfo(path);
                     if (fi.Exists && fi.Length > 1024 * 1024)
                     {
-                        File.Copy(path, Path.Combine(Program.LogsDir, "MouseFence.old.log"), true);
+                        File.Copy(path, Path.Combine(Program.LogsDir, "Hemfold.old.log"), true);
                         File.Delete(path);
                     }
                     File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + level + " " + message + Environment.NewLine, Encoding.UTF8);
@@ -2028,7 +2944,7 @@ using System.Drawing;
 using System.Drawing.Text;
 using Microsoft.Win32;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class Palette
     {
@@ -2094,38 +3010,53 @@ namespace MouseFence
     internal static class Fonts
     {
         private static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>();
-        private static string headFamily, bodyFamily, strongFamily;
-        private static FontStyle headStyle, strongStyle;
+        private static readonly PrivateFontCollection pfc = new PrivateFontCollection();
+        private static readonly Dictionary<string, FontFamily> families = new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
+        private static string head = "Segoe UI Semibold", body = "Segoe UI", strong = "Segoe UI Semibold";
+        private static bool loaded;
 
-        static Fonts()
+        [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern int AddFontResourceEx(string file, uint flags, IntPtr reserved);
+
+        public static void Load(string dir)
         {
-            HashSet<string> installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (InstalledFontCollection fc = new InstalledFontCollection())
-                foreach (FontFamily f in fc.Families) installed.Add(f.Name);
-
-            if (installed.Contains("Poppins SemiBold")) { headFamily = "Poppins SemiBold"; headStyle = FontStyle.Regular; }
-            else if (installed.Contains("Poppins")) { headFamily = "Poppins"; headStyle = FontStyle.Bold; }
-            else { headFamily = "Segoe UI Semibold"; headStyle = FontStyle.Regular; }
-
-            if (installed.Contains("Inter")) bodyFamily = "Inter"; else bodyFamily = "Segoe UI";
-            if (installed.Contains("Inter SemiBold")) { strongFamily = "Inter SemiBold"; strongStyle = FontStyle.Regular; }
-            else if (installed.Contains("Inter")) { strongFamily = "Inter"; strongStyle = FontStyle.Bold; }
-            else { strongFamily = "Segoe UI Semibold"; strongStyle = FontStyle.Regular; }
+            if (loaded) return;
+            loaded = true;
+            foreach (string f in new[] { "Poppins-SemiBold.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf" })
+            {
+                string path = System.IO.Path.Combine(dir, f);
+                if (!System.IO.File.Exists(path)) continue;
+                try
+                {
+                    AddFontResourceEx(path, 0x10, IntPtr.Zero);
+                    pfc.AddFontFile(path);
+                }
+                catch { }
+            }
+            foreach (FontFamily fam in pfc.Families) families[fam.Name] = fam;
+            if (families.ContainsKey("SD Poppins SemiBold")) head = "SD Poppins SemiBold";
+            if (families.ContainsKey("SD Inter")) body = "SD Inter";
+            if (families.ContainsKey("SD Inter SemiBold")) strong = "SD Inter SemiBold";
         }
 
-        public static Font Head(float px) { return Get(headFamily, headStyle, px); }
-        public static Font Body(float px) { return Get(bodyFamily, FontStyle.Regular, px); }
-        public static Font Strong(float px) { return Get(strongFamily, strongStyle, px); }
+        public static Font Head(float px) { return Get(head, px); }
+        public static Font Body(float px) { return Get(body, px); }
+        public static Font Strong(float px) { return Get(strong, px); }
 
-        private static Font Get(string family, FontStyle style, float px)
+        private static Font Get(string family, float px)
         {
+            if (!loaded && Program.AppDir != null) Load(System.IO.Path.Combine(Program.AssetsDir, "fonts"));
             px = (float)Math.Round(px, 1);
-            string key = family + "|" + style + "|" + px;
+            string key = family + "|" + px;
             Font f;
-            if (!cache.TryGetValue(key, out f))
+            lock (cache)
             {
-                f = new Font(family, px, style, GraphicsUnit.Pixel);
-                cache[key] = f;
+                if (!cache.TryGetValue(key, out f))
+                {
+                    FontFamily fam;
+                    f = families.TryGetValue(family, out fam) ? new Font(fam, px, FontStyle.Regular, GraphicsUnit.Pixel) : new Font(family, px, FontStyle.Regular, GraphicsUnit.Pixel);
+                    cache[key] = f;
+                }
             }
             return f;
         }
@@ -2139,7 +3070,7 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace MouseFence
+namespace Hemfold
 {
     internal sealed class TrayApp : ApplicationContext
     {
@@ -2187,7 +3118,7 @@ namespace MouseFence
 
             Log.Info("Started, version " + Program.Version + ", shortcut " + Cfg.Hotkey.Serialize() + (HotkeyTaken ? " (taken)" : ""));
             if (showWindow) Post(OpenWindow);
-            if (HotkeyTaken) tray.ShowBalloonTip(6000, "MouseFence", L.F("balloonTaken", Cfg.Hotkey.Display()), ToolTipIcon.Warning);
+            if (HotkeyTaken) tray.ShowBalloonTip(6000, "Hemfold", L.F("balloonTaken", Cfg.Hotkey.Display()), ToolTipIcon.Warning);
         }
 
         public void Post(Action a)
@@ -2320,7 +3251,7 @@ namespace MouseFence
             trayIcon = Icons.MakeIcon(Math.Max(16, SystemInformation.SmallIconSize.Width), CurrentMark);
             tray.Icon = trayIcon;
             if (old != null) old.Dispose();
-            string tip = "MouseFence\n" + StatusTitle();
+            string tip = "Hemfold\n" + StatusTitle();
             tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
@@ -2330,7 +3261,7 @@ namespace MouseFence
             m.ShowImageMargin = false;
             m.ShowCheckMargin = true;
             m.Padding = new Padding(2, 4, 2, 4);
-            miTitle = new ToolStripMenuItem("MouseFence");
+            miTitle = new ToolStripMenuItem("Hemfold");
             miTitle.Enabled = false;
             miLock = new ToolStripMenuItem("", null, delegate { ToggleLock(); });
             miActive = new ToolStripMenuItem("", null, delegate { SetEnabled(!Cfg.Enabled); });
@@ -2458,30 +3389,61 @@ namespace MouseFence
 
 try {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
-    $cp = New-Object System.CodeDom.Compiler.CompilerParameters
-    $cp.GenerateInMemory = $true
-    $cp.GenerateExecutable = $false
-    $cp.CompilerOptions = '/optimize+'
-    foreach ($r in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll') {
-        [void]$cp.ReferencedAssemblies.Add($r)
+    if (-not $quiet) { try { $splash = Show-Splash } catch { $splash = $null } }
+    $joined = [string]::Join("`n", [string[]]$sources)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($joined))).Replace('-', '').Substring(0, 24)
+    $cacheDir = Join-Path $env:LOCALAPPDATA 'Hemfold\cache'
+    $cacheFile = Join-Path $cacheDir ($hash + '.bin')
+    $assembly = $null
+    if (Test-Path $cacheFile) {
+        try { $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($cacheFile)) } catch { $assembly = $null }
     }
-    $result = $provider.CompileAssemblyFromSource($cp, [string[]]$sources)
-    if ($result.Errors.HasErrors) {
-        $msg = ($result.Errors | Where-Object { -not $_.IsWarning } | Select-Object -First 5 | ForEach-Object { $_.ToString() }) -join "`n"
-        throw "MouseFence could not start:`n$msg"
+    if ($null -eq $assembly) {
+        $provider = New-Object Microsoft.CSharp.CSharpCodeProvider
+        $cp = New-Object System.CodeDom.Compiler.CompilerParameters
+        $out = Join-Path ([IO.Path]::GetTempPath()) ('Hemfold-' + [Guid]::NewGuid().ToString('N') + '.dll')
+        $cp.GenerateInMemory = $false
+        $cp.GenerateExecutable = $false
+        $cp.OutputAssembly = $out
+        $cp.CompilerOptions = '/optimize+'
+        foreach ($r in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll') {
+            [void]$cp.ReferencedAssemblies.Add($r)
+        }
+        if ($splash) { [System.Windows.Forms.Application]::DoEvents() }
+        $result = $provider.CompileAssemblyFromSource($cp, [string[]]$sources)
+        if ($result.Errors.HasErrors) {
+            $msg = ($result.Errors | Where-Object { -not $_.IsWarning } | Select-Object -First 5 | ForEach-Object { $_.ToString() }) -join "`n"
+            throw "Hemfold could not start:`n$msg"
+        }
+        $bytes = [IO.File]::ReadAllBytes($out)
+        Remove-Item $out -ErrorAction SilentlyContinue
+        Remove-Item ([IO.Path]::ChangeExtension($out, '.pdb')) -ErrorAction SilentlyContinue
+        try {
+            New-Item -ItemType Directory -Force $cacheDir | Out-Null
+            Get-ChildItem $cacheDir -Filter *.bin -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue
+            [IO.File]::WriteAllBytes($cacheFile, $bytes)
+        } catch { }
+        $assembly = [Reflection.Assembly]::Load($bytes)
     }
-    $program = $result.CompiledAssembly.GetType('MouseFence.Program')
-    [void]$program.GetMethod('RunFromScript').Invoke($null, @($scriptPath, [string[]]$args))
+    if ($splash) { [System.Windows.Forms.Application]::DoEvents() }
+    $program = $assembly.GetType('Hemfold.Program')
+    $method = $program.GetMethod('RunFromScript', [Type[]]@([string], [string[]], [object]))
+    $splashObj = $null
+    if ($splash) { $splashObj = $splash.psobject.BaseObject }
+    $code = $method.Invoke($null, [object[]]@($scriptPath, [string[]]$args, $splashObj))
+    exit $code
 }
 catch {
     $err = $_.Exception
     while ($err.InnerException) { $err = $err.InnerException }
+    if ($splash) { try { $splash.Close() } catch { } }
     try {
         $logDir = Join-Path (Split-Path -Parent (Split-Path -Parent $scriptPath)) 'logs'
         New-Item -ItemType Directory -Force $logDir | Out-Null
-        Add-Content -Path (Join-Path $logDir 'MouseFence.log') -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') + ' ERROR launcher: ' + $err.ToString())
+        Add-Content -Path (Join-Path $logDir 'Hemfold.log') -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') + ' ERROR launcher: ' + $err.ToString())
     } catch { }
-    [System.Windows.Forms.MessageBox]::Show($err.Message, 'MouseFence', 'OK', 'Error') | Out-Null
+    if (-not $quiet) { [System.Windows.Forms.MessageBox]::Show($err.Message, 'Hemfold', 'OK', 'Error') | Out-Null }
+    else { Write-Host $err.ToString() }
     exit 1
 }
