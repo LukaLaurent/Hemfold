@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Text;
-using System.Windows.Automation;
 
 namespace Hemfold
 {
@@ -9,13 +8,10 @@ namespace Hemfold
     {
         public IntPtr Hwnd;
         public string Name;
-        public bool NoTop;
-        private int insetL, insetT, insetR, insetB;
-        private int measuredW = -1, measuredH = -1, tries, nextTry;
 
         private static readonly string[] Shell = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "NotifyIconOverflowWindow" };
 
-        public static Target Pick(bool noTop)
+        public static Target Pick()
         {
             IntPtr h = Root(Native.GetForegroundWindow());
             if (!Usable(h))
@@ -27,7 +23,6 @@ namespace Hemfold
             if (!Usable(h)) return null;
             Target t = new Target();
             t.Hwnd = h;
-            t.NoTop = noTop;
             t.Name = NameOf(h);
             RECT r;
             if (!t.Area(out r)) return null;
@@ -77,97 +72,7 @@ namespace Hemfold
         public bool Area(out RECT r)
         {
             if (!Alive || !Frame(Hwnd, out r)) { r = new RECT(); return false; }
-            if (NoTop)
-            {
-                if ((r.Width != measuredW || r.Height != measuredH) && (nextTry == 0 || unchecked(Environment.TickCount - nextTry) >= 0)) Measure(r);
-                r.Left += insetL; r.Top += insetT; r.Right -= insetR; r.Bottom -= insetB;
-            }
             return r.Width > 20 && r.Height > 20;
-        }
-
-        private void Measure(RECT win)
-        {
-            measuredW = win.Width;
-            measuredH = win.Height;
-            insetL = insetT = insetR = insetB = 0;
-            RECT c;
-            string how;
-            if (!Content(win, out c, out how))
-            {
-                if (++tries < 10) { measuredW = -1; nextTry = unchecked(Environment.TickCount + 400); if (nextTry == 0) nextTry = 1; return; }
-                Log.Info("No content area found for " + Name + ", using the whole window");
-                return;
-            }
-            tries = 0;
-            nextTry = 0;
-            insetL = Math.Max(0, c.Left - win.Left);
-            insetT = Math.Max(0, c.Top - win.Top);
-            insetR = Math.Max(0, win.Right - c.Right);
-            insetB = Math.Max(0, win.Bottom - c.Bottom);
-            Log.Info("Content area of " + Name + " from " + how + ": top " + insetT + ", left " + insetL + ", right " + insetR + ", bottom " + insetB);
-        }
-
-        private bool Content(RECT win, out RECT c, out string how)
-        {
-            long area = (long)win.Width * win.Height;
-            how = "page";
-            if (Page(Hwnd, out c) && (long)c.Width * c.Height * 10 >= area * 3) return true;
-            how = "client area";
-            RECT cr;
-            if (Native.GetClientRect(Hwnd, out cr))
-            {
-                POINT o = new POINT();
-                Native.ClientToScreen(Hwnd, ref o);
-                c = new RECT();
-                c.Left = o.X; c.Top = o.Y; c.Right = o.X + cr.Width; c.Bottom = o.Y + cr.Height;
-                if (c.Top - win.Top > 4 && (long)c.Width * c.Height * 10 >= area * 3) return true;
-            }
-            how = "document";
-            if (Document(Hwnd, out c) && (long)c.Width * c.Height * 10 >= area * 3) return true;
-            c = new RECT();
-            return false;
-        }
-
-        private static bool Page(IntPtr h, out RECT best)
-        {
-            RECT found = new RECT();
-            long most = 0;
-            WindowEnumProc proc = delegate(IntPtr child, IntPtr data)
-            {
-                if (!Native.IsWindowVisible(child) || ClassOf(child) != "Chrome_RenderWidgetHostHWND") return true;
-                RECT r;
-                if (Native.GetWindowRect(child, out r) && (long)r.Width * r.Height > most)
-                {
-                    most = (long)r.Width * r.Height;
-                    found = r;
-                }
-                return true;
-            };
-            Native.EnumChildWindows(h, proc, IntPtr.Zero);
-            GC.KeepAlive(proc);
-            best = found;
-            return most > 0;
-        }
-
-        private static bool Document(IntPtr h, out RECT r)
-        {
-            r = new RECT();
-            try
-            {
-                AutomationElement root = AutomationElement.FromHandle(h);
-                AutomationElement doc = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
-                if (doc == null) return false;
-                System.Windows.Rect b = doc.Current.BoundingRectangle;
-                if (b.IsEmpty || b.Width < 50 || b.Height < 50) return false;
-                r.Left = (int)Math.Round(b.Left); r.Top = (int)Math.Round(b.Top);
-                r.Right = (int)Math.Round(b.Right); r.Bottom = (int)Math.Round(b.Bottom);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("Content search: " + ex.Message);
-                return false;
-            }
         }
 
         private static bool Frame(IntPtr h, out RECT r)

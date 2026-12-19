@@ -4,8 +4,7 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 
 $sourceFiles = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | Sort-Object Name
-$wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
-$refs = 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll',(Join-Path $wpf 'UIAutomationClient.dll'),(Join-Path $wpf 'UIAutomationTypes.dll'),(Join-Path $wpf 'WindowsBase.dll')
+$refs = 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll'
 
 $check = Join-Path ([IO.Path]::GetTempPath()) ('Hemfold-check-' + [Guid]::NewGuid().ToString('N') + '.dll')
 & $csc /nologo /target:library /langversion:5 /warn:4 "/out:$check" ($refs | ForEach-Object { "/reference:$_" }) ($sourceFiles | ForEach-Object { $_.FullName })

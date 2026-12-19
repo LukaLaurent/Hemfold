@@ -27,7 +27,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $wm = Join-Path $env:WINDIR 'System32\WinMetadata'
-$refs = 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll',(Join-Path $fw 'WPF\UIAutomationClient.dll'),(Join-Path $fw 'WPF\UIAutomationTypes.dll'),(Join-Path $fw 'WPF\WindowsBase.dll'),
+$refs = 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll',
         (Join-Path $fw 'System.Runtime.dll'), (Join-Path $fw 'System.Runtime.WindowsRuntime.dll'),
         (Join-Path $wm 'Windows.ApplicationModel.winmd'), (Join-Path $wm 'Windows.Foundation.winmd')
 $sources = @(Get-ChildItem (Join-Path $app 'src') -Filter *.cs) + @(Get-ChildItem $store -Filter *.cs) | ForEach-Object { $_.FullName }

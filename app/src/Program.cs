@@ -12,7 +12,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Hemfold")]
-[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.1.1.0")]
 
 namespace Hemfold
 {
@@ -296,16 +296,25 @@ namespace Hemfold
             Native.ShowWindow(found, 9);
             SetFg(found);
             Thread.Sleep(600);
-            foreach (bool noTop in new[] { false, true })
             {
                 Fence f = new Fence();
-                bool ok = f.LockWindow(noTop);
+                bool ok = f.LockWindow();
                 for (int i = 0; i < 12; i++) { Thread.Sleep(300); f.Guard(); }
                 RECT clip;
                 Native.GetClipCursor(out clip);
                 RECT win;
                 Native.GetWindowRect(found, out win);
-                Console.WriteLine((noTop ? "No top bar: " : "Window: ") + ok + " " + f.WindowName + " clip " + clip + " window " + win);
+                Console.WriteLine("Window: " + ok + " " + f.WindowName + " clip " + clip + " window " + win);
+                bool gone = false;
+                f.WindowGone += delegate { gone = true; };
+                if (Environment.GetEnvironmentVariable("HEMFOLD_CLOSE") == "1")
+                {
+                    uint pid; Native.GetWindowThreadProcessId(found, out pid);
+                    try { Process.GetProcessById((int)pid).Kill(); } catch { }
+                    Thread.Sleep(800);
+                    f.Guard();
+                    Console.WriteLine("After close: locked " + f.Locked + ", message " + gone);
+                }
                 f.Release();
                 f.Dispose();
             }

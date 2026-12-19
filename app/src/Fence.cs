@@ -102,20 +102,22 @@ namespace Hemfold
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         }
 
-        public void Toggle(bool window, bool noTop)
+        public event EventHandler WindowGone;
+
+        public void Toggle(bool window)
         {
-            if (Locked) Release(); else if (window) LockWindow(noTop); else LockHere();
+            if (Locked) Release(); else if (!window || !LockWindow()) LockHere();
         }
 
-        public bool LockWindow(bool noTop)
+        public bool LockWindow()
         {
             Failure = null;
-            Target t = Target.Pick(noTop);
+            Target t = Target.Pick();
             RECT r;
             if (t == null || !t.Area(out r))
             {
                 Failure = "noWindow";
-                Log.Warn("No window to lock to");
+                Log.Warn("No window to lock to, locking to the screen");
                 return false;
             }
             target = t;
@@ -125,7 +127,7 @@ namespace Hemfold
             Locked = true;
             Native.ClipCursor(ref area);
             guard.Start();
-            Log.Info("Locked to window " + t.Name + " " + r + (noTop ? " without its top bar" : ""));
+            Log.Info("Locked to window " + t.Name + " " + r);
             Raise();
             return true;
         }
@@ -193,6 +195,8 @@ namespace Hemfold
                 {
                     Log.Info("The window " + target.Name + " was closed or minimized, releasing");
                     Release();
+                    EventHandler h = WindowGone;
+                    if (h != null) h(this, EventArgs.Empty);
                     return;
                 }
                 if (now.Left != area.Left || now.Top != area.Top || now.Right != area.Right || now.Bottom != area.Bottom)

@@ -40,7 +40,7 @@ namespace Hemfold
             Build();
         }
 
-        private int H { get { return app.Cfg.WindowMode ? 600 : 516; } }
+        private int H { get { return 516; } }
 
         private int D(float v) { return (int)Math.Round(v * sc); }
 
@@ -227,7 +227,7 @@ namespace Hemfold
             content.Controls.Add(status);
 
             Card opts = new Card(sc);
-            int rows = app.Cfg.WindowMode ? 4 : 3;
+            int rows = 3;
             opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(84) * rows);
             for (int i = 1; i < rows; i++) opts.Dividers.Add(D(84) * i);
             activeToggle = new Toggle(sc, app.Cfg.Enabled);
@@ -240,12 +240,7 @@ namespace Hemfold
             Segmented mode = new Segmented(sc, new[] { L.T("lockScreen"), L.T("lockWindow") }, app.Cfg.WindowMode ? 1 : 0);
             mode.Changed += delegate { bool w = mode.SelectedIndex == 1; BeginInvoke((Action)delegate { app.SetWindowMode(w); }); };
             AddRow(opts, D(84) * 2, D(84), L.T("lockTo"), L.T("lockToHint"), mode);
-            if (app.Cfg.WindowMode)
-            {
-                Toggle noTop = new Toggle(sc, app.Cfg.NoTop);
-                noTop.Changed += delegate { app.SetNoTop(noTop.Checked); };
-                AddRow(opts, D(84) * 3, D(84), L.T("noTop"), L.T("noTopHint"), noTop);
-            }
+
             content.Controls.Add(opts);
         }
 

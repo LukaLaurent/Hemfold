@@ -33,6 +33,12 @@ namespace Hemfold
             Theme.Apply(Cfg.Theme);
             Fence = new Fence();
             Fence.Changed += delegate { Notify(); };
+            Fence.WindowGone += delegate
+            {
+                if (preview || !Cfg.ShowMessage) return;
+                if (osd == null) osd = new Osd();
+                osd.Flash(L.T("osdFree"), Mark.Free, Monitors.AtCursor());
+            };
             if (preview) return;
 
             keys = new HotkeyWindow();
@@ -84,10 +90,9 @@ namespace Hemfold
         public void ToggleLock()
         {
             if (!Fence.Locked && !Cfg.Enabled) return;
-            Fence.Toggle(Cfg.WindowMode, Cfg.NoTop);
+            Fence.Toggle(Cfg.WindowMode);
             if (preview) return;
             if (osd == null) osd = new Osd();
-            if (!Fence.Locked && Fence.Failure != null) { osd.Flash(L.T("osdNoWindow"), Mark.Off, Monitors.AtCursor()); return; }
             if (!Cfg.ShowMessage) return;
             if (Fence.Locked && Fence.OnWindow) osd.Flash(L.F("osdWindow", Fence.WindowName), Mark.Locked, Monitors.AtCursor());
             else if (Fence.Locked) osd.Flash(L.F("osdLocked", Fence.ScreenNumber), Mark.Locked, Monitors.ByDevice(Fence.Device));
@@ -167,11 +172,6 @@ namespace Hemfold
             if (window != null) window.Rebuild();
         }
 
-        public void SetNoTop(bool on)
-        {
-            Cfg.NoTop = on;
-            Cfg.Save();
-        }
 
         public void SetShowMessage(bool on)
         {

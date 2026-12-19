@@ -970,20 +970,22 @@ namespace Hemfold
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         }
 
-        public void Toggle(bool window, bool noTop)
+        public event EventHandler WindowGone;
+
+        public void Toggle(bool window)
         {
-            if (Locked) Release(); else if (window) LockWindow(noTop); else LockHere();
+            if (Locked) Release(); else if (!window || !LockWindow()) LockHere();
         }
 
-        public bool LockWindow(bool noTop)
+        public bool LockWindow()
         {
             Failure = null;
-            Target t = Target.Pick(noTop);
+            Target t = Target.Pick();
             RECT r;
             if (t == null || !t.Area(out r))
             {
                 Failure = "noWindow";
-                Log.Warn("No window to lock to");
+                Log.Warn("No window to lock to, locking to the screen");
                 return false;
             }
             target = t;
@@ -993,7 +995,7 @@ namespace Hemfold
             Locked = true;
             Native.ClipCursor(ref area);
             guard.Start();
-            Log.Info("Locked to window " + t.Name + " " + r + (noTop ? " without its top bar" : ""));
+            Log.Info("Locked to window " + t.Name + " " + r);
             Raise();
             return true;
         }
@@ -1061,6 +1063,8 @@ namespace Hemfold
                 {
                     Log.Info("The window " + target.Name + " was closed or minimized, releasing");
                     Release();
+                    EventHandler h = WindowGone;
+                    if (h != null) h(this, EventArgs.Empty);
                     return;
                 }
                 if (now.Left != area.Left || now.Top != area.Top || now.Right != area.Right || now.Bottom != area.Bottom)
@@ -2021,15 +2025,12 @@ namespace Hemfold
             { "balloonTaken", new[] { "{0} is already used by another program. Choose another shortcut.", "{0} est déjà pris par un autre programme. Choisissez un autre raccourci." } },
             { "cancel", new[] { "Cancel", "Annuler" } },
             { "lockTo", new[] { "Lock to", "Verrouiller sur" } },
-            { "lockToHint", new[] { "Where the shortcut keeps the mouse", "Où le raccourci garde la souris" } },
+            { "lockToHint", new[] { "Uses the screen if no window is found", "L'écran si aucune fenêtre n'est trouvée" } },
             { "lockScreen", new[] { "Screen", "Écran" } },
             { "lockWindow", new[] { "Window", "Fenêtre" } },
-            { "noTop", new[] { "Keep out of the top bar", "Hors de la barre du haut" } },
-            { "noTopHint", new[] { "Title bar, and tabs and address bar in browsers", "Barre de titre, onglets et adresse dans les navigateurs" } },
             { "statusWindow", new[] { "Locked to {0}", "Verrouillée sur {0}" } },
             { "hintFreeWindow", new[] { "Press {0} to keep it in the window you are using.", "Appuyez sur {0} pour la garder dans la fenêtre utilisée." } },
             { "osdWindow", new[] { "Locked to {0}", "Verrouillée sur {0}" } },
-            { "osdNoWindow", new[] { "No window to lock to", "Aucune fenêtre à verrouiller" } },
             { "menuLockWindow", new[] { "Lock to this window", "Verrouiller sur cette fenêtre" } },
             { "change", new[] { "Change", "Changer" } },
             { "open", new[] { "Open", "Ouvrir" } },
@@ -2112,7 +2113,7 @@ namespace Hemfold
             Build();
         }
 
-        private int H { get { return app.Cfg.WindowMode ? 600 : 516; } }
+        private int H { get { return 516; } }
 
         private int D(float v) { return (int)Math.Round(v * sc); }
 
@@ -2299,7 +2300,7 @@ namespace Hemfold
             content.Controls.Add(status);
 
             Card opts = new Card(sc);
-            int rows = app.Cfg.WindowMode ? 4 : 3;
+            int rows = 3;
             opts.Bounds = new Rectangle(pad, status.Bottom + D(16), cw, D(84) * rows);
             for (int i = 1; i < rows; i++) opts.Dividers.Add(D(84) * i);
             activeToggle = new Toggle(sc, app.Cfg.Enabled);
@@ -2312,12 +2313,7 @@ namespace Hemfold
             Segmented mode = new Segmented(sc, new[] { L.T("lockScreen"), L.T("lockWindow") }, app.Cfg.WindowMode ? 1 : 0);
             mode.Changed += delegate { bool w = mode.SelectedIndex == 1; BeginInvoke((Action)delegate { app.SetWindowMode(w); }); };
             AddRow(opts, D(84) * 2, D(84), L.T("lockTo"), L.T("lockToHint"), mode);
-            if (app.Cfg.WindowMode)
-            {
-                Toggle noTop = new Toggle(sc, app.Cfg.NoTop);
-                noTop.Changed += delegate { app.SetNoTop(noTop.Checked); };
-                AddRow(opts, D(84) * 3, D(84), L.T("noTop"), L.T("noTopHint"), noTop);
-            }
+
             content.Controls.Add(opts);
         }
 
@@ -2728,7 +2724,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Hemfold")]
-[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.1.1.0")]
 
 namespace Hemfold
 {
@@ -3012,16 +3008,25 @@ namespace Hemfold
             Native.ShowWindow(found, 9);
             SetFg(found);
             Thread.Sleep(600);
-            foreach (bool noTop in new[] { false, true })
             {
                 Fence f = new Fence();
-                bool ok = f.LockWindow(noTop);
+                bool ok = f.LockWindow();
                 for (int i = 0; i < 12; i++) { Thread.Sleep(300); f.Guard(); }
                 RECT clip;
                 Native.GetClipCursor(out clip);
                 RECT win;
                 Native.GetWindowRect(found, out win);
-                Console.WriteLine((noTop ? "No top bar: " : "Window: ") + ok + " " + f.WindowName + " clip " + clip + " window " + win);
+                Console.WriteLine("Window: " + ok + " " + f.WindowName + " clip " + clip + " window " + win);
+                bool gone = false;
+                f.WindowGone += delegate { gone = true; };
+                if (Environment.GetEnvironmentVariable("HEMFOLD_CLOSE") == "1")
+                {
+                    uint pid; Native.GetWindowThreadProcessId(found, out pid);
+                    try { Process.GetProcessById((int)pid).Kill(); } catch { }
+                    Thread.Sleep(800);
+                    f.Guard();
+                    Console.WriteLine("After close: locked " + f.Locked + ", message " + gone);
+                }
                 f.Release();
                 f.Dispose();
             }
@@ -3141,7 +3146,6 @@ namespace Hemfold
         public bool StartWithWindows;
         public bool ShowMessage = true;
         public bool WindowMode;
-        public bool NoTop = true;
         public string Language = "en";
         public string Theme = "system";
 
@@ -3168,7 +3172,6 @@ namespace Hemfold
                             case "startup": s.StartWithWindows = Bool(v, s.StartWithWindows); break;
                             case "message": s.ShowMessage = Bool(v, s.ShowMessage); break;
                             case "lock": s.WindowMode = v == "window"; break;
-                            case "notop": s.NoTop = Bool(v, s.NoTop); break;
                             case "language": s.Language = v == "fr" ? "fr" : "en"; break;
                             case "theme": s.Theme = v == "light" || v == "dark" ? v : "system"; break;
                         }
@@ -3190,7 +3193,6 @@ namespace Hemfold
                 lines.Add("startup=" + (StartWithWindows ? "true" : "false"));
                 lines.Add("message=" + (ShowMessage ? "true" : "false"));
                 lines.Add("lock=" + (WindowMode ? "window" : "screen"));
-                lines.Add("notop=" + (NoTop ? "true" : "false"));
                 lines.Add("language=" + Language);
                 lines.Add("theme=" + Theme);
                 File.WriteAllLines(FilePath, lines.ToArray(), new UTF8Encoding(false));
@@ -3240,7 +3242,6 @@ namespace Hemfold
 using System;
 using System.Diagnostics;
 using System.Text;
-using System.Windows.Automation;
 
 namespace Hemfold
 {
@@ -3248,13 +3249,10 @@ namespace Hemfold
     {
         public IntPtr Hwnd;
         public string Name;
-        public bool NoTop;
-        private int insetL, insetT, insetR, insetB;
-        private int measuredW = -1, measuredH = -1, tries, nextTry;
 
         private static readonly string[] Shell = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "NotifyIconOverflowWindow" };
 
-        public static Target Pick(bool noTop)
+        public static Target Pick()
         {
             IntPtr h = Root(Native.GetForegroundWindow());
             if (!Usable(h))
@@ -3266,7 +3264,6 @@ namespace Hemfold
             if (!Usable(h)) return null;
             Target t = new Target();
             t.Hwnd = h;
-            t.NoTop = noTop;
             t.Name = NameOf(h);
             RECT r;
             if (!t.Area(out r)) return null;
@@ -3316,97 +3313,7 @@ namespace Hemfold
         public bool Area(out RECT r)
         {
             if (!Alive || !Frame(Hwnd, out r)) { r = new RECT(); return false; }
-            if (NoTop)
-            {
-                if ((r.Width != measuredW || r.Height != measuredH) && (nextTry == 0 || unchecked(Environment.TickCount - nextTry) >= 0)) Measure(r);
-                r.Left += insetL; r.Top += insetT; r.Right -= insetR; r.Bottom -= insetB;
-            }
             return r.Width > 20 && r.Height > 20;
-        }
-
-        private void Measure(RECT win)
-        {
-            measuredW = win.Width;
-            measuredH = win.Height;
-            insetL = insetT = insetR = insetB = 0;
-            RECT c;
-            string how;
-            if (!Content(win, out c, out how))
-            {
-                if (++tries < 10) { measuredW = -1; nextTry = unchecked(Environment.TickCount + 400); if (nextTry == 0) nextTry = 1; return; }
-                Log.Info("No content area found for " + Name + ", using the whole window");
-                return;
-            }
-            tries = 0;
-            nextTry = 0;
-            insetL = Math.Max(0, c.Left - win.Left);
-            insetT = Math.Max(0, c.Top - win.Top);
-            insetR = Math.Max(0, win.Right - c.Right);
-            insetB = Math.Max(0, win.Bottom - c.Bottom);
-            Log.Info("Content area of " + Name + " from " + how + ": top " + insetT + ", left " + insetL + ", right " + insetR + ", bottom " + insetB);
-        }
-
-        private bool Content(RECT win, out RECT c, out string how)
-        {
-            long area = (long)win.Width * win.Height;
-            how = "page";
-            if (Page(Hwnd, out c) && (long)c.Width * c.Height * 10 >= area * 3) return true;
-            how = "client area";
-            RECT cr;
-            if (Native.GetClientRect(Hwnd, out cr))
-            {
-                POINT o = new POINT();
-                Native.ClientToScreen(Hwnd, ref o);
-                c = new RECT();
-                c.Left = o.X; c.Top = o.Y; c.Right = o.X + cr.Width; c.Bottom = o.Y + cr.Height;
-                if (c.Top - win.Top > 4 && (long)c.Width * c.Height * 10 >= area * 3) return true;
-            }
-            how = "document";
-            if (Document(Hwnd, out c) && (long)c.Width * c.Height * 10 >= area * 3) return true;
-            c = new RECT();
-            return false;
-        }
-
-        private static bool Page(IntPtr h, out RECT best)
-        {
-            RECT found = new RECT();
-            long most = 0;
-            WindowEnumProc proc = delegate(IntPtr child, IntPtr data)
-            {
-                if (!Native.IsWindowVisible(child) || ClassOf(child) != "Chrome_RenderWidgetHostHWND") return true;
-                RECT r;
-                if (Native.GetWindowRect(child, out r) && (long)r.Width * r.Height > most)
-                {
-                    most = (long)r.Width * r.Height;
-                    found = r;
-                }
-                return true;
-            };
-            Native.EnumChildWindows(h, proc, IntPtr.Zero);
-            GC.KeepAlive(proc);
-            best = found;
-            return most > 0;
-        }
-
-        private static bool Document(IntPtr h, out RECT r)
-        {
-            r = new RECT();
-            try
-            {
-                AutomationElement root = AutomationElement.FromHandle(h);
-                AutomationElement doc = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
-                if (doc == null) return false;
-                System.Windows.Rect b = doc.Current.BoundingRectangle;
-                if (b.IsEmpty || b.Width < 50 || b.Height < 50) return false;
-                r.Left = (int)Math.Round(b.Left); r.Top = (int)Math.Round(b.Top);
-                r.Right = (int)Math.Round(b.Right); r.Bottom = (int)Math.Round(b.Bottom);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("Content search: " + ex.Message);
-                return false;
-            }
         }
 
         private static bool Frame(IntPtr h, out RECT r)
@@ -3612,6 +3519,12 @@ namespace Hemfold
             Theme.Apply(Cfg.Theme);
             Fence = new Fence();
             Fence.Changed += delegate { Notify(); };
+            Fence.WindowGone += delegate
+            {
+                if (preview || !Cfg.ShowMessage) return;
+                if (osd == null) osd = new Osd();
+                osd.Flash(L.T("osdFree"), Mark.Free, Monitors.AtCursor());
+            };
             if (preview) return;
 
             keys = new HotkeyWindow();
@@ -3663,10 +3576,9 @@ namespace Hemfold
         public void ToggleLock()
         {
             if (!Fence.Locked && !Cfg.Enabled) return;
-            Fence.Toggle(Cfg.WindowMode, Cfg.NoTop);
+            Fence.Toggle(Cfg.WindowMode);
             if (preview) return;
             if (osd == null) osd = new Osd();
-            if (!Fence.Locked && Fence.Failure != null) { osd.Flash(L.T("osdNoWindow"), Mark.Off, Monitors.AtCursor()); return; }
             if (!Cfg.ShowMessage) return;
             if (Fence.Locked && Fence.OnWindow) osd.Flash(L.F("osdWindow", Fence.WindowName), Mark.Locked, Monitors.AtCursor());
             else if (Fence.Locked) osd.Flash(L.F("osdLocked", Fence.ScreenNumber), Mark.Locked, Monitors.ByDevice(Fence.Device));
@@ -3746,11 +3658,6 @@ namespace Hemfold
             if (window != null) window.Rebuild();
         }
 
-        public void SetNoTop(bool on)
-        {
-            Cfg.NoTop = on;
-            Cfg.Save();
-        }
 
         public void SetShowMessage(bool on)
         {
@@ -3938,8 +3845,7 @@ try {
         $cp.GenerateExecutable = $false
         $cp.OutputAssembly = $out
         $cp.CompilerOptions = '/optimize+'
-        $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
-        foreach ($r in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll',(Join-Path $wpf 'UIAutomationClient.dll'),(Join-Path $wpf 'UIAutomationTypes.dll'),(Join-Path $wpf 'WindowsBase.dll')) {
+        foreach ($r in 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Management.dll') {
             [void]$cp.ReferencedAssemblies.Add($r)
         }
         if ($splash) { [System.Windows.Forms.Application]::DoEvents() }

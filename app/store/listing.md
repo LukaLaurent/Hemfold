@@ -52,21 +52,20 @@ Answer the questionnaire like this. Expected result: 3+ / Everyone.
 
 Playing on one screen and the mouse keeps slipping onto the other? Press a shortcut and it stays where you want it.
 
-Hemfold keeps your mouse on one screen, or inside one window, until you press the shortcut again. Lock it to a game in your browser and it can no longer wander onto the tabs or the address bar.
+Hemfold keeps your mouse on one screen, or inside one window, until you press the shortcut again. Lock it to a game in your browser and it can no longer wander onto your other screen.
 
-It waits quietly in the tray and uses almost nothing. The lock follows the window when you move or resize it, and frees the mouse by itself if the window closes.
+It waits quietly in the tray and uses almost nothing. The lock follows the window when you move or resize it, and frees the mouse by itself if the window closes. If no window is found, it locks to the screen instead.
 
 Free, no account, no ads. Nothing leaves your PC.
 
 **What's new in this version**
 
-Lock the mouse inside one window instead of a whole screen, and keep it out of the window's top bar.
+Lock the mouse inside one window instead of a whole screen.
 
 **Product features**
 
 - Lock the mouse to the screen it is on with one shortcut
 - Or lock it inside the window you are using
-- Keep it out of the title bar, and out of the tabs and address bar in browsers
 - The same shortcut frees it again
 - Follows the window when you move or resize it
 - Choose your own shortcut
@@ -90,21 +89,20 @@ Lock the mouse inside one window instead of a whole screen, and keep it out of t
 
 Vous jouez sur un écran et la souris glisse sans arrêt sur l'autre ? Un raccourci, et elle reste où vous voulez.
 
-Hemfold garde la souris sur un écran, ou dans une fenêtre, jusqu'à ce que vous appuyiez de nouveau sur le raccourci. Verrouillez-la sur un jeu dans votre navigateur et elle ne peut plus filer vers les onglets ou la barre d'adresse.
+Hemfold garde la souris sur un écran, ou dans une fenêtre, jusqu'à ce que vous appuyiez de nouveau sur le raccourci. Verrouillez-la sur un jeu dans votre navigateur et elle ne peut plus filer sur votre autre écran.
 
-Il attend discrètement dans la zone de notification et ne consomme presque rien. Le verrou suit la fenêtre quand vous la déplacez ou la redimensionnez, et libère la souris tout seul si la fenêtre se ferme.
+Il attend discrètement dans la zone de notification et ne consomme presque rien. Le verrou suit la fenêtre quand vous la déplacez ou la redimensionnez, et libère la souris tout seul si la fenêtre se ferme. Si aucune fenêtre n'est trouvée, il verrouille l'écran à la place.
 
 Gratuit, sans compte, sans publicité. Rien ne quitte votre PC.
 
 **Nouveautés de cette version**
 
-Verrouillez la souris dans une fenêtre plutôt que sur tout un écran, et gardez-la hors de la barre du haut.
+Verrouillez la souris dans une fenêtre plutôt que sur tout un écran.
 
 **Fonctionnalités**
 
 - Verrouillez la souris sur son écran avec un raccourci
 - Ou verrouillez-la dans la fenêtre que vous utilisez
-- Gardez-la hors de la barre de titre, et des onglets et de l'adresse dans les navigateurs
 - Le même raccourci la libère
 - Suit la fenêtre quand vous la déplacez ou la redimensionnez
 - Choisissez votre raccourci
